@@ -55,7 +55,9 @@ GET for the fallback path. Actions are POST with JSON, CSRF-protected.**
 - Read paths are allowlisted absolute prefixes (repo dir, config dir, HF cache
   metadata); no path traversal possible (resolved + prefix-checked).
 - One job at a time (a second action is refused with 409 while one runs) and a
-  per-address limit on failed logins; there is no other rate limit, and no
+  limit on failed logins per address, per device behind Tailscale Serve (the
+  address Serve sets in X-Forwarded-For, trusted from the loopback only) with a
+  shared limit of 30 for the loopback; there is no other rate limit, and no
   idempotency key.
 - Agent relay (v1.7.0): opencode's web server stays on loopback with a generated
   Basic password (0600, never leaves the box). The relay binds the box's loopback

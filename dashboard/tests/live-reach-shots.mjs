@@ -235,6 +235,7 @@ chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', '--no-first
   '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
   '--disable-default-apps', '--no-default-browser-check', '--disable-domain-reliability', '--no-pings',
   '--disable-client-side-phishing-detection', '--disable-features=OptimizationHints,Translate,MediaRouter',
+  '--autoplay-policy=no-user-gesture-required',  // the mic case opens Live's audio without a trusted gesture
   `--host-resolver-rules=MAP ${TS_NAME} ${BRIDGE}, MAP ${LAN_NAME} ${BRIDGE}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE ${BRIDGE}`,
   'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 let id = 0; const pending = new Map(); let inbox = '';
@@ -364,8 +365,10 @@ for (const [dn, d] of Object.entries(DEVICES)) {
         b = r.querySelector('#end-other'), wait = ms => new Promise(z => setTimeout(z, ms));
         const before = info(), shown = !b.hidden && b.checkVisibility(), label = b.textContent, h = Math.round(b.getBoundingClientRect().height);
         b.click(); await wait(200); const confirm = info(), second = b.textContent;
+        // a status poll redraws within these seconds: the question stays until the second press
+        await wait(2600); const still = info();
         b.click(); await wait(1500);
-        return JSON.stringify({ before, shown, label, h, confirm, second, after: info(), ops: window.__ops || [] }); })()`));
+        return JSON.stringify({ before, shown, label, h, confirm, still, second, after: info(), ops: window.__ops || [] }); })()`));
       const say = LANG === 'en'
         ? { where: 'In another tab or on another device, since', lost: 'The other tab or device no longer answers',
             label: 'End that session', second: 'Yes, end the other session', confirm: 'Press again to confirm' }
@@ -376,6 +379,7 @@ for (const [dn, d] of Object.entries(DEVICES)) {
       if (!got.before.includes(say.lost)) elsewhere.push('the lost tab is not said');
       if (got.label !== say.label || got.second !== say.second) elsewhere.push(`labels ${got.label} / ${got.second}`);
       if (!got.confirm.includes(say.confirm)) elsewhere.push('no confirmation asked');
+      if (!got.still.includes(say.confirm)) elsewhere.push(`the question vanished on a redraw: ${JSON.stringify(got.still)}`);
       if (JSON.stringify(got.ops) !== '["end_other"]') elsewhere.push(`ops ${JSON.stringify(got.ops)}`);
       if (d.mobile && got.h < 44) elsewhere.push(`touch target ${got.h} px: the end button`);
     }
@@ -431,6 +435,91 @@ if (!ONLY.size || ONLY.has('code-link')) {
   await send('Target.closeTarget', { targetId: tab2 });
   report.push({ case: 'code-link', device: 'mac', why: 'the sign-in code carried by the link', ok: !problems.length, problems, text: '' });
   CASES.push({ name: 'code-link' });
+}
+// The person's own mic switch, in a running session (v1.79.0): a real Live page, its real audio worklet and a mic that
+// always sounds (a tone), the link faked in the tab and counting the frames it is sent. Off, every frame is silent and
+// the session stays; on again by the M key, the sound is back. On the loopback cockpit (a secure context).
+function micFixture(lang) {
+  if (!new URLSearchParams(location.search).has('mic')) return;
+  // the page speaks the running session's language: its voice says it
+  window.__status = { active: true, session: 'fixture-mic', stage: 'ready', voice: lang === 'en' ? 'af_heart' : 'ff_siwis',
+    room: { attached: false, closing: false } };
+  const frames = window.__frames = { loud: 0, quiet: 0 };
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+    getUserMedia: async () => {
+      const ctx = new AudioContext({ sampleRate: 16000 }), tone = ctx.createOscillator(), out = ctx.createMediaStreamDestination();
+      tone.frequency.value = 220; tone.connect(out); tone.start(); await ctx.resume();
+      return out.stream;
+    },
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'fixture-mic', label: 'Fixture microphone', groupId: 'g' }],
+    addEventListener() {}, removeEventListener() {} } });
+  window.WebSocket = class {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = 0; this.bufferedAmount = 0;
+      setTimeout(() => {
+        this.readyState = 1; this.onopen?.({});
+        this.onmessage?.({ data: JSON.stringify({ k: 'sync', events: [], storage: true, voice: true, permissions: [] }) });
+        this.onmessage?.({ data: JSON.stringify({ k: 'ready' }) });
+      }, 60);
+    }
+    send(d) { if (typeof d === 'string') return; frames[new Int16Array(d).some(v => v !== 0) ? 'loud' : 'quiet']++; }
+    close() { this.readyState = 3; }
+  };
+}
+if (!ONLY.size || ONLY.has('mic-switch')) {
+  for (const dn of ['mac', 'iphone']) {
+    const d = DEVICES[dn], problems = [];
+    const tab = await openTab(d, dn);
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${micFixture})(${JSON.stringify(LANG)})` });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: d.mobile });
+    await cdp('Page.navigate', { url: `http://127.0.0.1:${loop.port}/?live=1&mic=1&shot=mic-${dn}#live` });
+    const fr = LANG === 'en'
+      ? { mute: 'Mute mic', unmute: 'Turn mic on', state: 'Mic off', info: 'Live can’t hear you', said: 'Mic off. Live can’t hear you.', resume: 'Resume' }
+      : { mute: 'Couper le micro', unmute: 'Rétablir le micro', state: 'Micro coupé', info: 'Live ne t’entend plus', said: 'Micro coupé. Live ne t’entend plus.', resume: 'Reprendre' };
+    const R = `(${LIVE})`, q = sel => `${R}.querySelector(${JSON.stringify(sel)})`;
+    if (!await waitFor(`${q('#go')}?.textContent.includes(${JSON.stringify(fr.resume)})`, 15000)) problems.push('no Resume offered');
+    await evalJs(`${q('#go')}.click(), true`);
+    if (!await waitFor(`!${q('#mic-toggle')}.hidden && window.__frames.loud > 15`, 15000))
+      problems.push(`no running session: ${await evalJs(`JSON.stringify({ frames: window.__frames, state: ${q('#state')}.textContent, info: ${q('#info')}.textContent })`)}`);
+    const look = async () => JSON.parse(await evalJs(`(() => { const b = ${q('#mic-toggle')}, r = b.getBoundingClientRect(), g = ${q('#go')}.getBoundingClientRect();
+      return JSON.stringify({ label: b.lastElementChild.textContent, off: b.classList.contains('off'), h: Math.round(r.height),
+        inside: r.left >= 0 && r.right <= innerWidth && g.left >= 0 && g.right <= innerWidth, state: ${q('#state')}.textContent,
+        info: ${q('#info')}.textContent, said: ${q('#mic-said')}.textContent, frames: { ...window.__frames } }); })()`));
+    const counted = async () => { await evalJs(`(window.__frames.loud = window.__frames.quiet = 0, true)`); await sleep(1200); return (await look()).frames; };
+    let seen = await look();
+    if (seen.label !== fr.mute || seen.off) problems.push(`on: ${seen.label}`);
+    if (d.mobile && seen.h < 44) problems.push(`touch target ${seen.h} px: the mic switch`);
+    if (!seen.inside) problems.push('the switch or End leaves the screen');
+    await capture(join(OUT, `mic-switch-${dn}-on.png`), d);
+    await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: d.mobile });
+    // off by the button: every frame silent, the session still sending
+    await evalJs(`${q('#mic-toggle')}.click(), true`); await sleep(300);
+    let f = await counted(); seen = await look();
+    if (f.loud !== 0 || f.quiet < 15) problems.push(`off: ${f.loud} loud and ${f.quiet} silent frames`);
+    if (seen.label !== fr.unmute || !seen.off) problems.push(`off: label ${seen.label}`);
+    if (seen.state !== fr.state || !seen.info.includes(fr.info) || seen.said !== fr.said) problems.push(`off: ${JSON.stringify(seen)}`);
+    if (d.mobile === / M\.$/.test(seen.info)) problems.push(`the M key ${d.mobile ? 'offered on a phone' : 'not said'}: ${seen.info}`);
+    await capture(join(OUT, `mic-switch-${dn}-off.png`), d);
+    await cdp('Emulation.setDeviceMetricsOverride', { width: d.w, height: d.h, deviceScaleFactor: d.dpr, mobile: d.mobile });
+    if (!d.mobile) {
+      // Ctrl+M is not the switch; M is, focus anywhere but a field
+      const key = async (mods) => { for (const type of ['keyDown', 'keyUp'])
+        await cdp('Input.dispatchKeyEvent', { type, key: 'm', code: 'KeyM', text: type === 'keyDown' ? 'm' : undefined, modifiers: mods, windowsVirtualKeyCode: 77 }); };
+      await key(2); await sleep(300);
+      if (!(await look()).off) problems.push('Ctrl+M switched the mic');
+      await key(0); await sleep(300);
+      f = await counted(); seen = await look();
+      if (seen.off || seen.label !== fr.mute || f.loud < 15) problems.push(`M: ${JSON.stringify(seen)}`);
+    } else {
+      await evalJs(`${q('#mic-toggle')}.click(), true`); await sleep(300);
+      f = await counted();
+      if (f.loud < 15) problems.push(`on again: ${f.loud} loud frames`);
+    }
+    await send('Target.closeTarget', { targetId: tab });
+    report.push({ case: 'mic-switch', device: dn, why: 'the person mutes and unmutes the mic in a running session', ok: !problems.length, problems, text: '' });
+  }
+  CASES.push({ name: 'mic-switch' });
 }
 report.sort((a, b) => CASES.findIndex(c => c.name === a.case) - CASES.findIndex(c => c.name === b.case));
 writeFileSync(join(OUT, 'report.json'), JSON.stringify(report, null, 1));

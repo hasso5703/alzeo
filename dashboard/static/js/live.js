@@ -65,6 +65,7 @@
       draft = $('#draft'),
       info = $('#info'),
       statusLine = $('#status'),
+      micToggle = $('#mic-toggle'),
       meter = $('#meter div');
     const canvas = $('#wave'),
       c = canvas.getContext('2d'),
@@ -526,6 +527,39 @@
       c.lineWidth = 1.2;
       c.stroke();
     }
+    // The person's own mic switch (button or M key): off, Live hears nothing at all and keeps talking. The page keeps
+    // sending its 32 ms frames, zeroed, so that the link stays alive and a sentence cut by the switch simply ends.
+    function showMic(s) {
+      const on = !!s && active === s && s.ready && !s.reviewOnly && !s.closing;
+      micToggle.hidden = !on;
+      micToggle.classList.toggle('off', on && !!s.micOff);
+      micToggle.lastElementChild.textContent =
+        on && s.micOff ? ui('Rétablir le micro', 'Turn mic on') : ui('Couper le micro', 'Mute mic');
+      micToggle.title = on && s.micOff ? ui('Rétablir le micro (M)', 'Turn mic on (M)') : ui('Couper le micro (M)', 'Mute mic (M)');
+    }
+    function setMic(s, off) {
+      if (!s || active !== s || !s.ready || s.reviewOnly || s.closing || s.choosing) return;
+      s.micOff = off;
+      s.mic?.getAudioTracks().forEach((t) => {
+        t.enabled = !off;
+      });
+      micPower = 0;
+      showMic(s);
+      refresh(s);
+      $('#mic-said').textContent = off
+        ? ui('Micro coupé. Live ne t’entend plus.', 'Mic off. Live can’t hear you.')
+        : ui('Micro rétabli. Live t’entend.', 'Mic on. Live can hear you.');
+    }
+    micToggle.addEventListener('click', () => setMic(active, !active?.micOff));
+    document.addEventListener('keydown', (e) => {
+      if (!visible || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.key !== 'm' && e.key !== 'M')) return;
+      const s = active;
+      if (!s?.ready || s.reviewOnly || s.closing || s.choosing || finish.open || prefs.open || summary.open) return;
+      const at = root.activeElement || document.activeElement;
+      if (at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
+      e.preventDefault();
+      setMic(s, !s.micOff);
+    });
     const tell = (s, k) => {
       if (s.socket?.readyState === WebSocket.OPEN) {
         s.socket.send(k);
@@ -566,10 +600,19 @@
               ? s.phase || ui('Je travaille', 'Working')
               : s.waiting
                 ? ui('Envoi à OpenCode…', 'Sending to OpenCode…')
-                : s.voice
-                  ? ui('Micro ouvert', 'Mic on')
-                  : ui('Réponses écrites · micro ouvert', 'Text replies · mic on');
-      info.textContent = s.muted
+                : s.micOff
+                  ? ui('Micro coupé', 'Mic off')
+                  : s.voice
+                    ? ui('Micro ouvert', 'Mic on')
+                    : ui('Réponses écrites · micro ouvert', 'Text replies · mic on');
+      info.textContent = s.micOff
+        ? device.phone
+          ? ui('Live ne t’entend plus. Rétablis le micro pour lui parler.', 'Live can’t hear you. Turn the mic on to talk to it.')
+          : ui(
+              'Live ne t’entend plus. Rétablis le micro pour lui parler, ou appuie sur M.',
+              'Live can’t hear you. Turn the mic on to talk to it, or press M.',
+            )
+        : s.muted
         ? ui(
             'Le micro est coupé. Vérifie le casque ou les réglages système.',
             'Your mic is muted. Check your headset or system settings.',
@@ -856,6 +899,7 @@
           go.disabled = false;
           go.classList.add('live');
           go.lastElementChild.textContent = ui('Terminer', 'End');
+          showMic(s);
           $('#sig').classList.add('on');
           statusLine.textContent = s.settings;
           draft.textContent = '';
@@ -1084,7 +1128,7 @@
       if (!s) return;
       s.choosing = false;
       s.mic?.getAudioTracks().forEach((t) => {
-        t.enabled = true;
+        t.enabled = !s.micOff;
       });
       if (!s.listen) s.out.resume().catch(() => {});
       controls();
@@ -1175,15 +1219,18 @@
     // A session this browser does not own (its tab lost, another device) can be ended here, after a second press: it
     // stops at once for the other browser too, OpenCode with it
     let endOtherUntil = 0;
+    // said until the second press or its 10 s, status redraws included
+    const endOtherAsk = () =>
+      ui(
+        'Elle s’arrête tout de suite pour l’autre onglet ou appareil, et OpenCode aussi. Appuie encore pour confirmer.',
+        'It stops at once for the other tab or device, and OpenCode too. Press again to confirm.',
+      );
     $('#end-other').onclick = async () => {
       const b = $('#end-other');
       if (performance.now() > endOtherUntil) {
         endOtherUntil = performance.now() + 10000;
         b.textContent = ui('Oui, terminer l’autre session', 'Yes, end the other session');
-        info.textContent = ui(
-          'Elle s’arrête tout de suite pour l’autre onglet ou appareil, et OpenCode aussi. Appuie encore pour confirmer.',
-          'It stops at once for the other tab or device, and OpenCode too. Press again to confirm.',
-        );
+        info.textContent = endOtherAsk();
         setTimeout(() => {
           if (performance.now() >= endOtherUntil) b.textContent = ui('Terminer cette session', 'End that session');
         }, 10100);
@@ -1239,6 +1286,8 @@
       if (active !== s) return;
       finish.close();
       active = null;
+      showMic(null);
+      $('#mic-said').textContent = '';
       s.ready = false;
       cut(s);
       clearTimeout(s.healthTimer);
@@ -1386,10 +1435,10 @@
           const a = new Int16Array(e.data);
           let en = 0;
           for (let v of a) en += v * v;
-          micPower = Math.min(1, Math.sqrt(en / a.length) / 3500);
+          micPower = s.micOff ? 0 : Math.min(1, Math.sqrt(en / a.length) / 3500);
           // A live track can send exact zeros without firing a mute event.
-          // Diagnose initial digital silence only, never a normal pause.
-          if (!s.hadSignal) {
+          // Diagnose initial digital silence only, never a normal pause, nor the person's own switch.
+          if (!s.hadSignal && !s.micOff) {
             s.hadSignal = en > 0;
             s.initialSamples = (s.initialSamples || 0) + a.length;
             const silent = !s.hadSignal && s.initialSamples >= 12 * s.input.sampleRate;
@@ -1408,7 +1457,7 @@
             );
             return;
           }
-          tell(s, e.data);
+          tell(s, s.micOff ? new ArrayBuffer(e.data.byteLength) : e.data);
         };
         src.connect(s.node);
         attachSocket(s, session);
@@ -3082,7 +3131,7 @@
       else if (p.active && !detached) info.textContent = p.step || '';
       if (['finished', 'cancelled'].includes(p.stage) && !preparing) info.textContent = '';
       if (p.stage === 'failed' && !preparing) info.textContent = explain(p.reason);
-      if (p.stage === 'in_use' && performance.now() > endOtherUntil) info.textContent = inUse(p);
+      if (p.stage === 'in_use') info.textContent = performance.now() > endOtherUntil ? inUse(p) : endOtherAsk();
       if (p.stage === 'restored')
         info.textContent = ui('Configuration restaurée.', 'Previous setup restored.');
       if (!p.active && p.restore && !preparing) restoreCard(p.restore);

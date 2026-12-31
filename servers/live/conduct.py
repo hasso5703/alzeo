@@ -10,6 +10,7 @@ from voiceaudio import action
 from literal import literal
 from voiceagent import ms
 import side, front
+import address
 from cues import Cues, THINK_AFTER
 
 
@@ -192,6 +193,7 @@ class TurnOrder:
 
 class Conduct:
     def setup(self):
+        self.asked_until = 0.0  # the relay's last answer asked something: a bare "oui" may answer it
         self.cues = Cues()
         self.synthesizing = False
         self.progress = {}
@@ -414,7 +416,9 @@ class Conduct:
         await self.final(sid)
         return msg
 
-    def remember(self, txt, answer):
+    def remember(self, txt, answer, current=True):
+        """Keep what the relay answered aloud in its memory, even when a newer sentence came meanwhile: it was shown and
+        spoken. Only the latest exchange becomes a reference for OpenCode's next request."""
         if not answer:
             return
         pair = (
@@ -424,8 +428,23 @@ class Conduct:
             + clip(safe(answer), 520)
         )
         self.mem.add("oral", pair)
+        if answer.rstrip().endswith("?"):
+            self.asked_until = time.monotonic() + 30
+        if not current:
+            return
         self.reference_questions = (self.reference_questions + [clip(safe(txt), 380)])[-3:]
         self.recent_side = (self.recent_side + [pair])[-3:]
+
+    def share(self, references):
+        """Live gives OpenCode the relay's latest exchanges with a request: noted, so that the relay can say what OpenCode
+        saw (it once told the person that OpenCode had not seen its story, which OpenCode had received)."""
+        if references:
+            self.mem.add(
+                "shared",
+                ("OpenCode a reçu avec cette demande tes échanges avec le relais : " if sl.lang() == "fr"
+                 else "OpenCode received the relay's exchanges with this request: ")
+                + " | ".join(clip(safe(r), 300) for r in references),
+            )
 
     def enriched(self, text, references=None):
         context = list(self.recent_side if references is None else references)
@@ -442,13 +461,13 @@ class Conduct:
             return text
         if sl.lang() != "fr":
             return (
-                "Recent voice exchanges. Reference only, no action to repeat. "
+                "Recent voice exchanges. The person's latest exchanges with the voice relay, added by Live, not by the person. Reference only, no action to repeat. "
                 + json.dumps(context, ensure_ascii=False)
                 + "\nCurrent request: "
                 + text
             )
         return (
-            "Échanges vocaux récents, simples références, aucune action à rejouer : "
+            "Échanges vocaux récents de la personne avec le relais vocal, ajoutés par Live et non par la personne. Simples références, aucune action à rejouer : "
             + json.dumps(context, ensure_ascii=False)
             + "\nDemande actuelle : "
             + text
@@ -558,7 +577,7 @@ class Conduct:
             if await may_announce(self, queued) and self.deliver_deferred(sid, t):
                 queued.announced = True
 
-    async def respond_direct(self, kind, sid, txt, t, epoch):
+    async def respond_direct(self, kind, sid, txt, t, epoch, relay=False):
         try:
             if self.dead or epoch != self.cancel:
                 return
@@ -574,21 +593,26 @@ class Conduct:
             if self.dead or epoch != self.cancel:
                 return
             if answer:
-                if sid == self.seq:
-                    self.remember(txt, answer)
+                self.remember(txt, answer, sid == self.seq)
                 await self.receipt(sid, tr("Voix · réponse directe"))
                 await self.immediate(sid, answer, t)
                 self.deliver_deferred(sid, t)
             elif sid != self.seq:
-                # Do not execute an older utterance after a newer correction.
+                # Do not execute an older utterance after a newer correction. It was heard: say it went unanswered.
                 await self.receipt(sid, tr("Voix · sans envoi"))
-                await self.say("note", text=tr("Je n’ai pas bien saisi. Peux-tu reformuler ?"))
+                await self.say(
+                    "note", text=tr("Pas de réponse sûre à ta phrase précédente : je passe à la suivante.")
+                )
             elif kind == "REMEMBER":
                 # A request to recall an earlier result must never rerun the tool.
                 await self.receipt(sid, tr("Voix · sans nouvel ordre"))
                 await self.immediate(
                     sid, tr("Je ne trouve pas de réponse sûre dans notre session."), t
                 )
+            elif relay:
+                # Spoken to by name, the relay answers itself: it never hands the question over.
+                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.immediate(sid, tr("Je n’ai pas de réponse sûre à ça."), t)
             else:
                 # Hand a new unanswered question to OpenCode once.
                 await self.launch_job(sid, txt, t)
@@ -619,6 +643,31 @@ class Conduct:
         if action(txt) == "cancel":
             self.playback.interrupt(False)
             await self.cancel_job(sid, t)
+            return
+        working = bool(self.job and self.job.running and self.busy and self.job.cancel == self.cancel)
+        approving = any(
+            not c.done() for c, _ in getattr(getattr(self.ag, "approvals", None), "open", {}).values()
+        )
+        if (
+            self.form is None
+            and not self.expired_field
+            and not approving
+            and address.backchannel(
+                txt,
+                working
+                and not self.confirm
+                and time.monotonic() > self.asked_until
+                # a bare "oui" may answer what OpenCode just asked in its text
+                and not (self.job.visible or "").rstrip().endswith("?"),
+            )
+        ):
+            # "Hmm", or "ouais" while OpenCode works: nothing to answer and nothing to pass on. A pending stop question
+            # stays open, its deadline unchanged.
+            self.deliver_deferred(sid, t)
+            await self.receipt(sid, tr("Vu par la voix · aucun envoi"))
+            if self.job and self.job.running:
+                self.job.voice = sid
+            await self.final(sid)
             return
         # A spoken confirmation can answer our own stop prompt. It is
         # never forwarded as an OpenCode permission decision.
@@ -686,7 +735,9 @@ class Conduct:
             if current is not self.form:
                 # The question changed while classifying this utterance.
                 await self.receipt(sid, tr("Voix · sans envoi"))
-                await self.immediate(sid, tr("Je n’ai pas bien saisi. Peux-tu reformuler ?"), t)
+                await self.immediate(
+                    sid, tr("La question d’OpenCode a changé pendant que tu parlais. Réponds à la nouvelle."), t
+                )
                 await self.final(sid)
                 return
         if self.expired_field:
@@ -715,7 +766,11 @@ class Conduct:
             except Exception:
                 hint = "unknown"
             if current is not self.form or hint == "unknown":
-                await self.immediate(sid, tr("Je n’ai pas bien saisi. Peux-tu reformuler ?"), t)
+                await self.immediate(
+                    sid,
+                    tr("Je n’ai pas compris si c’est ta réponse à la question d’OpenCode. Redis-la, ou réponds à l’écran."),
+                    t,
+                )
                 await self.final(sid)
                 return
             field = current[0]["fields"][current[1]]
@@ -728,6 +783,13 @@ class Conduct:
             ):
                 await self.on_form(sid, txt, t)
                 return
+        # A sentence that names its voice goes to it: "OpenCode, ..." to OpenCode, "Relais, ..." or "sans le transmettre"
+        # to the relay, which then answers itself and passes nothing on.
+        to = address.addressee(txt) if self.form is None else None
+        if to == "agent":
+            front_hint = None
+        elif to == "relay" and front_hint not in ("CHAT", "REMEMBER", "STATUS", "DEVICE", "AUDIO"):
+            front_hint = "CHAT"
         if front_hint and not self.form:
             kind = front_hint
             if kind == "ASIDE":
@@ -737,15 +799,21 @@ class Conduct:
                     self.job.voice = sid
                 await self.final(sid)
                 return
-            if kind == "AUDIO" or (
-                not self.busy
-                and self.pending.empty()
-                and kind in ("STATUS", "CHAT", "REMEMBER", "DEVICE")
+            if (
+                kind == "AUDIO"
+                or (
+                    not self.busy
+                    and self.pending.empty()
+                    and kind in ("STATUS", "CHAT", "REMEMBER", "DEVICE")
+                )
+                or (to == "relay" and not working)
             ):
                 if self.busy and self.job:
                     self.job.voice = sid
                 self.awaiting[sid] = txt
-                task = a.create_task(self.respond_direct(kind, sid, txt, t, self.cancel))
+                task = a.create_task(
+                    self.respond_direct(kind, sid, txt, t, self.cancel, relay=to == "relay")
+                )
                 self.sides.add(task)
                 task.add_done_callback(self.sides.discard)
                 return
@@ -762,7 +830,7 @@ class Conduct:
             owner = self.job
             await self.receipt(sid, tr("Voix…"))
             await self.say("busy", queued=False)
-            task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, front_hint))
+            task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, front_hint, to))
             self.sides.add(task)
             self.side_ids.add(sid)
             task.add_done_callback(self.sides.discard)
@@ -770,12 +838,25 @@ class Conduct:
         else:
             await self.launch_job(sid, txt, t)
 
-    async def secondary(self, job, sid, txt, t, cancel, front_hint=None):
+    async def secondary(self, job, sid, txt, t, cancel, front_hint=None, to=None):
         try:
             async with TurnOrder(self.order) as order:
                 if self.dead or cancel != self.cancel:
                     return
                 if job is None or job.cancel != self.cancel:
+                    if to == "relay":
+                        # the work ended meanwhile: the relay still answers, and passes nothing on
+                        answer = None
+                        with contextlib.suppress(Exception):
+                            answer = await front.reply(self, "CHAT", txt)
+                        if self.dead or cancel != self.cancel:
+                            return
+                        await self.receipt(
+                            sid, tr("Voix · réponse directe") if answer else tr("Voix · sans envoi")
+                        )
+                        self.remember(txt, answer, sid == self.seq)
+                        await self.immediate(sid, answer or tr("Je n’ai pas de réponse sûre à ça."), t)
+                        return
                     await self.launch_job(sid, txt, t)
                     return
                 metric = {}
@@ -790,6 +871,7 @@ class Conduct:
                     "extraits": history,
                     "conversation": list(self.mem.oral),
                     "signal": self.last_audio,
+                    "relay": to == "relay",
                 }
 
                 async def reading():
@@ -814,7 +896,13 @@ class Conduct:
                 obs["lookup"] = lambda: (
                     self.cues.schedule(self, job, "lookup", 0.24, txt) if sid == self.seq else None
                 )
-                kind, answer = await side.route(self.h, txt, obs, metric)
+                if to == "agent":
+                    kind, answer = "STEER", ""  # named, OpenCode gets it as it was said
+                else:
+                    kind, answer = await side.route(self.h, txt, obs, metric)
+                if to == "relay" and kind in ("STEER", "BOTH", "QUEUE", "CLARIFY"):
+                    # side.route already answers instead; never pass on a sentence said to the relay
+                    kind, answer = "QUESTION", tr("Je n’ai pas de réponse sûre à ça.")
                 if self.dead or cancel != self.cancel:
                     return
                 self.searching.discard(sid)
@@ -901,6 +989,8 @@ class Conduct:
                             job.voice = sid
                         job.corrections.append(clip(safe(txt), 280))
                         self.mem.add("steer", txt)
+                        if attempted:
+                            self.share(saved)
                         job.version += 1
                         await self.receipt(sid, tr("OpenCode · reçu"))
                         if kind == "BOTH" and self.want and job.running:
@@ -923,8 +1013,8 @@ class Conduct:
                         answer = answer + tr(" Dernier état : ") + job.state()
                     # Neither a stop confirmation nor an ambiguous fragment
                     # should enter the worker context on the next turn.
-                    if sid == self.seq and kind not in ("ARRET", "CLARIFY"):
-                        self.remember(txt, answer)
+                    if kind not in ("ARRET", "CLARIFY"):
+                        self.remember(txt, answer, sid == self.seq)
                     if kind == "INFO" and sid in self.progress:
                         await self.say("part", id=sid, text=answer, role="voice")
                         self.queue_speech(sid, answer, t, "progress")
@@ -947,7 +1037,7 @@ class Conduct:
                     )
                 else:
                     await self.receipt(sid, tr("Voix · sans envoi"))
-                    await self.immediate(sid, tr("Je n’ai pas bien saisi. Peux-tu reformuler ?"), t)
+                    await self.immediate(sid, tr("Le relais n’a pas pu traiter cette phrase. Redis-la."), t)
         finally:
             self.searching.discard(sid)
             if self.done_pending and self.talking(sid) and self.done_pending[:2] == (job, sid):
@@ -1026,6 +1116,7 @@ class Conduct:
             self.cues.prime(self, job)
         await self.say("worker", running=True, id=job.id)
         self.mem.add("task", job.text)
+        self.share(job.references)
         job.status = tr("OpenCode a commencé. Pas encore de résultat.")
         buf = ""
         out = 0

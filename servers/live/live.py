@@ -338,7 +338,7 @@ class Room(Conduct):
             except Exception:
                 await self.say(
                     "error",
-                    text=tr("OpenCode n’a pas confirmé le résultat. Vérifie avant de recommencer."),
+                    text=tr("Live n’a pas pu traiter ta phrase. Regarde à l’écran si OpenCode l’a reçue avant de la redire."),
                 )
             finally:
                 self.admitting = False

@@ -72,8 +72,29 @@ class Route(unittest.IsolatedAsyncioTestCase):
             ):
                 kind, answer = await side.route(None, "En travaillant sur le...", {})
                 self.assertEqual(kind, "CLARIFY")
-                self.assertIn("reformuler", answer)
+                # it says how to name the voice the sentence is for
+                self.assertIn("Commence par « OpenCode »", answer)
+                self.assertIn("« Relais »", answer)
                 fallback.assert_not_called()
+
+    async def test_said_to_the_relay_it_answers_and_passes_nothing_on(self):
+        # named, the relay answers what a classifier would have sent to OpenCode, or found unclear
+        for first, second in [
+            (("STEER", 0.9), ("STEER", 0.9)),
+            (("QUEUE", 0.9), ("QUEUE", 0.9)),
+            (("BOTH", 0.95), ("BOTH", 0.95)),
+            (("INFO", 0.46), ("QUESTION", 0.62)),  # unclear: CLARIFY without the name
+        ]:
+            with (
+                self.subTest(first=first),
+                mock.patch.object(quick.decider, "choose", return_value=first),
+                mock.patch.object(quick.decider, "infer", return_value=second),
+                mock.patch.object(quick.sl, "lang", return_value="fr"),
+                mock.patch.object(side, "query", return_value="Je réponds moi-même.") as query,
+            ):
+                kind, answer = await side.route(None, "Relais, tu fais quoi ?", {"relay": True})
+                self.assertEqual((kind, answer), ("QUESTION", "Je réponds moi-même."))
+                self.assertIs(query.await_args.args[1], side.VOICE)
 
     async def test_status_question_without_a_change(self):
         with (

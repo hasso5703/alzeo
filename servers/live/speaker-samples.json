@@ -3,7 +3,17 @@
     [
       "",
       "Are you the same as the agent?",
-      "It's the same local Mistral 5 Nano, just with two separate requests. I'm answering you here while OpenCode does the work in your session."
+      "No: it's the same local Mistral 5 Nano, but two voices. I, the relay, answer you without doing anything, and OpenCode acts in your session."
+    ],
+    [
+      "OpenCode received the relay's exchanges with the request “Make the list”: Question: What's the weather like? Voice reply: It's sunny.",
+      "So you hadn't seen what I said before, right?",
+      "No: OpenCode received your exchange with me about the weather with your request “Make the list”. And I, the relay, had heard it."
+    ],
+    [
+      "",
+      "Will you answer me without passing it to OpenCode?",
+      "Yes, this sentence stays with me. To keep a sentence with me, start it with “Relay”; to give it to OpenCode, start it with “OpenCode”."
     ],
     [
       "The command has started. No results yet.",
@@ -18,7 +28,7 @@
     [
       "",
       "How can I give you an instruction?",
-      "Tell me what you'd like to change. I can pass your details along to the OpenCode session while it's working."
+      "Just say what you'd like to change: Live passes your details on to OpenCode while it works. To be sure a sentence goes to it, start it with “OpenCode”."
     ],
     [
       "",

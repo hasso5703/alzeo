@@ -1272,5 +1272,54 @@
     "hi": "स्क्रीन पर एक पहचानकर्ता",
     "it": "un identificativo sullo schermo",
     "pt": "um identificador na tela"
+  },
+  "Pas de réponse sûre à ta phrase précédente : je passe à la suivante.": {
+    "en": "No sure answer to your previous sentence: moving on to the next one.",
+    "es": "No tengo una respuesta segura a tu frase anterior: paso a la siguiente.",
+    "hi": "आपके पिछले वाक्य का पक्का जवाब नहीं है। अब अगले वाक्य पर चलते हैं।",
+    "it": "Nessuna risposta sicura alla tua frase precedente: passo alla successiva.",
+    "pt": "Não tenho uma resposta segura para a sua frase anterior: vou para a próxima."
+  },
+  "Je n’ai pas de réponse sûre à ça.": {
+    "en": "I don’t have a sure answer to that.",
+    "es": "No tengo una respuesta segura a eso.",
+    "hi": "इसका मेरे पास पक्का जवाब नहीं है।",
+    "it": "Non ho una risposta sicura a questo.",
+    "pt": "Não tenho uma resposta segura para isso."
+  },
+  "La question d’OpenCode a changé pendant que tu parlais. Réponds à la nouvelle.": {
+    "en": "OpenCode’s question changed while you were speaking. Answer the new one.",
+    "es": "La pregunta de OpenCode cambió mientras hablabas. Responde a la nueva.",
+    "hi": "आपके बोलते समय OpenCode का सवाल बदल गया। नए सवाल का जवाब दीजिए।",
+    "it": "La domanda di OpenCode è cambiata mentre parlavi. Rispondi a quella nuova.",
+    "pt": "A pergunta do OpenCode mudou enquanto você falava. Responda à nova."
+  },
+  "Je n’ai pas compris si c’est ta réponse à la question d’OpenCode. Redis-la, ou réponds à l’écran.": {
+    "en": "I couldn’t tell if that was your answer to OpenCode’s question. Say it again, or answer on screen.",
+    "es": "No entendí si era tu respuesta a la pregunta de OpenCode. Repítela o responde en la pantalla.",
+    "hi": "समझ नहीं आया कि यह OpenCode के सवाल का आपका जवाब है या नहीं। इसे दोबारा कहिए, या स्क्रीन पर जवाब दीजिए।",
+    "it": "Non ho capito se era la tua risposta alla domanda di OpenCode. Ripetila o rispondi sullo schermo.",
+    "pt": "Não entendi se era a sua resposta à pergunta do OpenCode. Repita ou responda na tela."
+  },
+  "Le relais n’a pas pu traiter cette phrase. Redis-la.": {
+    "en": "The voice relay couldn’t handle that sentence. Say it again.",
+    "es": "La voz no pudo procesar esta frase. Repítela.",
+    "hi": "आवाज़ इस वाक्य को संभाल नहीं सकी। इसे दोबारा कहिए।",
+    "it": "La voce non è riuscita a gestire questa frase. Ripetila.",
+    "pt": "A voz não conseguiu processar esta frase. Repita."
+  },
+  "Live n’a pas pu traiter ta phrase. Regarde à l’écran si OpenCode l’a reçue avant de la redire.": {
+    "en": "Live couldn’t handle your sentence. Check on screen whether OpenCode received it before saying it again.",
+    "es": "Live no pudo procesar tu frase. Mira en la pantalla si OpenCode la recibió antes de repetirla.",
+    "hi": "Live आपके वाक्य को संभाल नहीं सका। दोबारा कहने से पहले स्क्रीन पर देखिए कि OpenCode को यह मिला या नहीं।",
+    "it": "Live non è riuscito a gestire la tua frase. Controlla sullo schermo se OpenCode l’ha ricevuta prima di ripeterla.",
+    "pt": "O Live não conseguiu processar a sua frase. Veja na tela se o OpenCode a recebeu antes de repeti-la."
+  },
+  "Je ne sais pas si c’est pour OpenCode ou pour moi. Commence par « OpenCode » pour la lui transmettre, ou par « Relais » pour que je réponde.": {
+    "en": "I can’t tell if that’s for OpenCode or for me. Start with “OpenCode” to pass it on, or with “Relay” for me to answer.",
+    "es": "No sé si es para OpenCode o para mí. Empieza con «OpenCode» para pasárselo, o con «Relay» para que responda yo.",
+    "hi": "समझ नहीं आया कि यह OpenCode के लिए है या मेरे लिए। उसे भेजने के लिए «OpenCode» से शुरू कीजिए, या मेरे जवाब के लिए «Relay» से।",
+    "it": "Non so se è per OpenCode o per me. Inizia con «OpenCode» per passarglielo, o con «Relay» perché risponda io.",
+    "pt": "Não sei se é para o OpenCode ou para mim. Comece com «OpenCode» para passar a ele, ou com «Relay» para eu responder."
   }
 }

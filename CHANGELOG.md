@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.79.0 (2026-12-31): Alzeo Live from a phone or a laptop
+## v1.79.0 (2027-01-01): Alzeo Live from a phone or a laptop, with two voices you can name
 
 ### Open Live where the microphone works
 
@@ -23,6 +23,56 @@ the simplest way first, with its command or link ready:
 A phone no longer sees SSH or NVIDIA Sync steps it cannot follow, and every
 control of the guide is at least 44 px. Tailscale commands show one option per
 line, and every command fits its box. See [Connecting from another device](docs/alzeo-live.md#connecting-from-another-device).
+
+The new address asks you to sign in again, as cookies belong to one address.
+The HTTPS and localhost links now carry a one-time sign-in code, valid for
+10 minutes: the new page signs in by itself and removes the code from the
+address. For NVIDIA Sync and a tunnel, Live shows a code to type. Live also
+tells an unreadable Tailscale state from a stopped one, ignores Serve rules
+left under a former machine name, and says when any Serve rule makes the
+cockpit public.
+
+### Name the voice you talk to
+
+Live answers with two voices on the same Nano: OpenCode, which acts, and a
+relay, which answers quickly and does nothing. A sentence that starts with
+“OpenCode” now always goes to OpenCode. One that starts with “Relay” (“Relais”
+in French), or that asks not to pass it on, stays with the relay, which answers
+itself and sends nothing to OpenCode. Other sentences are routed as before.
+When Live cannot tell whom a sentence is for, it says how to name the voice.
+
+- OpenCode knows that the recent exchanges above a request are added by Live,
+  not typed by you, and that it has seen them. The relay knows what OpenCode
+  received and keeps what it said aloud.
+- The relay no longer answers in OpenCode's name or promises what it does not
+  control.
+- A hesitation (“hmm”, “um”), or “yeah” while OpenCode works, gets no made-up
+  answer. A “yes” still answers a question that is waiting.
+- Errors say what happened instead of asking you to rephrase.
+- In the default folder, OpenCode knows its working folder, today's date and
+  where Alzeo's code is.
+- Spoken replies no longer read out hashes, identifiers or whole file paths.
+
+### Mute your microphone
+
+During a conversation, **Mute mic** stops Live hearing you while it keeps
+talking. Select **Turn mic on**, or press **M** on a computer, to talk again.
+The session stays open in between.
+
+### End a session left in another tab
+
+When Live is in use in another tab or on another device, it says since when,
+and whether that tab still answers. **End that session** stops it after a
+second press, OpenCode included.
+
+### Sign-in attempts behind Tailscale Serve
+
+Through a Tailscale Serve address, every device used to share one counter of
+failed sign-ins, so a few wrong keys elsewhere could lock you out for a minute.
+The cockpit now counts them per device, with an overall limit for the Spark's
+loopback address. The **Agent** tab's Serve command now starts with `sudo`, and
+**Transcription** points to Live's guide when the page cannot use the
+microphone.
 
 ### Know why audio fell back to the CPU
 

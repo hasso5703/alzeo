@@ -276,6 +276,38 @@ button.live:before {
 #status {
   display: none;
 }
+/* The person's own mic switch, beside End: Live keeps talking, and hears nothing while it is off. */
+.session-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+#mic-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  background: #ffffffbd;
+  border: 1px solid #dacbef;
+  color: #664491;
+  font-size: 14px;
+  padding: 12px 20px;
+  box-shadow: none;
+}
+#mic-toggle[hidden],
+#mic-toggle .off,
+#mic-toggle.off .on {
+  display: none;
+}
+#mic-toggle.off {
+  background: #a3204f;
+  border-color: #a3204f;
+  color: #fff;
+}
+#mic-toggle.off .off {
+  display: inline;
+}
 .surface:not(:has(.live)) #state {
   display: none;
 }

@@ -19,6 +19,7 @@ FRENCH = {
     "question": "question OpenCode",
     "answer": "réponse utilisateur",
     "event": "événement",
+    "shared": "échanges transmis à OpenCode",
 }
 TOOLS = {
     "shell": "terminal",

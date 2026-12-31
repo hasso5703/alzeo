@@ -58,7 +58,8 @@ The page updates by itself once the rule is in place. The second rule serves the
 **Agent** tab, which looks for its relay on the next port. The rules answer only
 on your tailnet, not on the internet ([Tailscale Serve](https://tailscale.com/kb/1312/serve)),
 and stay after a restart ([`tailscale serve --bg`](https://tailscale.com/kb/1242/tailscale-serve)).
-Sign in once on the new address.
+The button signs you in on the new address with a one-time code, valid for
+10 minutes, which the page removes from the address.
 
 - HTTPS certificates must be enabled on your tailnet. If they are not, the
   command prints a link to enable them, for a tailnet Owner, Admin or Network
@@ -84,7 +85,8 @@ Select **Alzeo** in Sync's menu. Sync opens `http://localhost:30090/live`,
 where the microphone works, and `/live` opens Live. Add the Spark to Sync first
 if it is not there yet. When your Spark already has a Sync app on the cockpit's
 port, Live names it, and says when that app does not open a browser (its
-**Auto open in browser** option off).
+**Auto open in browser** option off). Sync's page asks you to sign in:
+**Show a sign-in code** in Live gives a one-time code to type there.
 
 ### SSH tunnel
 
@@ -101,7 +103,8 @@ port, Live names it, and says when that app does not open a browser (its
 
 3. Leave the terminal open. It usually stays blank after login. Open the link
    shown by Live, in this example `http://127.0.0.1:32142/#live`, and sign
-   in again if asked. Use **Ctrl+C** in that terminal to close the tunnel.
+   in again with a code from **Show a sign-in code**. Use **Ctrl+C** in that
+   terminal to close the tunnel.
 
 If the local port is busy, choose a different one and copy the updated command.
 The tunnel assumes the cockpit accepts connections on the Spark's loopback
@@ -163,10 +166,19 @@ progress, give a correction, or ask the assistant to work silently. To hear
 replies again, ask it to speak. Check the label under your words to see whether
 they reached OpenCode.
 
-OpenCode runs the task. A separate request to the same Nano model can answer
-while it works. It uses recent events, tool results and relevant parts of this
-conversation. It can miss details of a long session. A correction cannot undo
-an action that already ran.
+OpenCode runs the task. A separate request to the same Nano model, the relay,
+can answer, whether OpenCode works or not. It uses recent events, tool results
+and relevant parts of this conversation. It can miss details of a long session.
+A correction cannot undo an action that already ran.
+
+To choose the voice, name it first. “OpenCode, check the footer too” goes to
+OpenCode. “Relay, what are you doing?” (“Relais, …” in French) stays with the
+relay, which answers itself and passes nothing on, as does a sentence that asks
+not to pass it on. Other sentences are routed by Live. With each new request,
+OpenCode also receives your latest exchanges with the relay.
+
+To listen without being heard, select **Mute mic**, or press **M** on a
+computer. Live keeps talking and hears nothing until you select **Turn mic on**.
 
 When OpenCode requests permission, read the action on screen and select
 **Allow once** or **Deny**. Saying “yes” does not grant permission.
@@ -192,7 +204,9 @@ Live in the same signed-in browser and press **Resume**. If the connection
 dropped while you were speaking, check your last message and its delivery
 label before repeating a command. Reconnecting never replays microphone audio
 or sends a command again. Only one conversation can be active on a Spark.
-Finish it before changing lanes or updating the box.
+Finish it before changing lanes or updating the box. From another tab or
+device, Live says since when it is in use and can end that session after a
+second press.
 
 ## Languages
 

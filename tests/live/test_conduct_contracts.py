@@ -403,6 +403,8 @@ class ConfirmationContractTest(ContractCase):
             with (
                 mock.patch.object(conduct.side, "route", slow_route),
                 mock.patch.dict(base.LABELS, yes="STEER"),  # le routeur y verrait un feu vert
+                # the race under test is in the routing: a bare yes is not taken for an acknowledgement here
+                mock.patch.object(conduct.address, "backchannel", return_value=False),
             ):
                 try:
                     sid = room.seq + 1

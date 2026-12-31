@@ -266,7 +266,7 @@ class Recall(unittest.IsolatedAsyncioTestCase):
 
 
 class WorkerPrompt(unittest.IsolatedAsyncioTestCase):
-    async def forward(self, language, custom, warming=False, status=503):
+    async def forward(self, language, custom, warming=False, status=503, system=SYSTEM):
         agent = object.__new__(voiceagent.Agent)
         agent.__dict__.update(
             language=language,
@@ -281,7 +281,7 @@ class WorkerPrompt(unittest.IsolatedAsyncioTestCase):
         body = {
             "model": voiceagent.MODEL,
             "stream": True,
-            "messages": [{"role": "system", "content": SYSTEM}, dict(USER)],
+            "messages": [{"role": "system", "content": system}, dict(USER)],
             "tools": [{"type": "function", "function": {"name": "bash"}}],
         }
         with mock.patch.object(voiceagent, "key", return_value="k" * 16):
@@ -307,6 +307,27 @@ class WorkerPrompt(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Load optional skills as needed: deploy-site", compact)
         self.assertNotIn("VERY LONG SKILL DESCRIPTION", compact)
         self.assertNotIn("Speak French to the user", compact)
+
+    async def test_the_default_room_keeps_where_and_when_opencode_runs(self):
+        # OpenCode 2.5.1 says it in an <env> block and a date line; the default room replaces the rest
+        env = (
+            "<env>\n  Working directory: /home/u/Alzeo Live\n  Is directory a git repo: no\n  Platform: linux\n</env>"
+        )
+        system = "You are opencode, an agent.\nHere is some useful information about the environment:\n" + env
+        system += "\nToday's date: Thu Dec 31 2026"
+        for language in ("fr", "en"):
+            with self.subTest(language=language):
+                compact = await self.forward(language, None, system=system)
+                self.assertIn(env, compact)
+                self.assertIn("Today's date: Thu Dec 31 2026", compact)
+                self.assertNotIn("You are opencode", compact)
+                self.assertIn(str(voiceagent.REPO), compact)
+                self.assertTrue(compact.startswith(briefing.worker(language, voiceagent.SYS)))
+        # a project room keeps the whole of it once
+        compact = await self.forward("fr", "/project", system=system)
+        self.assertEqual(compact.count("<env>"), 1)
+        # no block, nothing added
+        self.assertNotIn("<env>", await self.forward("fr", None))
 
     async def test_project_handling_does_not_depend_on_language(self):
         cases = (
