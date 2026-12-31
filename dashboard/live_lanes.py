@@ -325,7 +325,11 @@ class Switch:
             require(not lanes._View(cp, None).current, "state_changed")
             return lanes.resolve(cp, unit, "unit.start")
 
-        spec = self.wait(ready_to_start, 90, "not_startable")
+        # A profile change reaches the unit file before the next engine
+        # sample. Retry Nano's full preflight until they agree. A real edit
+        # still has to pass the saved profile and file checks below.
+        retry = LANE_DELAYS + ("target_changed",) if unit == self.nano else LANE_DELAYS
+        spec = self.wait(ready_to_start, 90, "not_startable", transient=retry)
         validate()
 
         def running():

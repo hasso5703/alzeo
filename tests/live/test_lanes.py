@@ -703,6 +703,31 @@ class SwitchTests(Base):
         self.refused("state_changed", live.Switch.start, self.sw, NANO, mock.Mock())
         self.cp.resolve.assert_not_called()
 
+    def test_nano_start_waits_for_the_sample_after_a_profile_switch(self):
+        cp = self.cp
+        spec = {"name": "unit", "params": {"unit": NANO, "verb": "start"}}
+        cp.resolve.side_effect = [LanesRefused("target_changed"), spec]
+        validate = mock.Mock()
+        self.sw.action = mock.Mock()
+        self.assertEqual(live.Switch.start(self.sw, NANO, validate), cp.view.act)
+        self.assertEqual(cp.resolve.call_count, 2)
+        validate.assert_called_once_with()
+        self.sw.action.assert_called_once_with(**spec, observe=None)
+
+    def test_nano_start_revalidates_a_concurrent_profile_edit(self):
+        cp = self.cp
+        cp.resolve.side_effect = [LanesRefused("target_changed"), {"name": "unit", "params": {}}]
+        validate = mock.Mock(side_effect=Refused("profile_changed"))
+        self.refused("profile_changed", live.Switch.start, self.sw, NANO, validate)
+        cp.start_action.assert_not_called()
+
+    def test_nano_start_cannot_ignore_persistent_disagreement(self):
+        self.cp.resolve.side_effect = LanesRefused("target_changed")
+        self.refused("not_startable", live.Switch.start, self.sw, NANO, mock.Mock())
+        self.cp.start_action.assert_not_called()
+        with self.assertRaisesRegex(LanesRefused, "target_changed"):
+            live.Switch.start(self.sw, OLD, mock.Mock())
+
     def test_start_persists_invocation_while_job_is_still_running(self):
         cp, run = self.cp, "a" * 32
         cp.view.act = (NANO, "1", run)

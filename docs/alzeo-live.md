@@ -19,7 +19,8 @@ with MTP3 and the **256K Compact** profile (262,144 tokens).
    project, enter a directory you own under your home folder on the Spark.
    OpenCode can use tools there, including a terminal. Choose a project you trust.
 3. **Press Start.** If setup is needed, review the changes and select
-   **Install and start**. Allow microphone access when the browser asks.
+   **Install and start**. After a long startup, press **Resume** when
+   prompted to enable the microphone. Allow access when the browser asks.
    Wait for **Mic on**, then speak normally.
 
 For a first test, ask “Write the word violet in a new file called colour.txt.”
