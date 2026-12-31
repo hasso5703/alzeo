@@ -135,6 +135,10 @@ const CASES = [
     reach: box(ts(RULE), NOSYNC, BOX_IN, { box_mic: true }),
     expect: { '*': ['Sur ce Spark', 'Depuis un autre appareil, avec Tailscale'] }, absent: { '*': ['pas de micro intégré'] },
     expectOpen: { mac: [`https://${TS_NAME}:8443/#live`] } },
+  { name: 'redraw-keeps-work', host: 'lan', devices: ['mac'], why: 'the box answer changes while the SSH section is open and a field has the focus',
+    reach: box({ installed: true, running: false }, SYNCAPP, LAN_IN),
+    expect: { '*': ['Démarrer Tailscale sur le Spark'] },
+    redraw: box(ts(RULE), SYNCAPP, LAN_IN) },
   { name: 'public-funnel', host: 'bridge', devices: ['mac'], why: 'the Serve rule is public through Funnel',
     reach: box(ts({ url: `https://${TS_NAME}/`, public: true }), NOSYNC, TAILNET_IN),
     expect: { '*': ['publique sur Internet', `https://${TS_NAME}/#live`] }, absent: { '*': ['privée'] } },
@@ -318,6 +322,22 @@ for (const [dn, d] of Object.entries(DEVICES)) {
     await capture(file, d);
     const first = judge(c, dn, seen, 'first');
     const guideOk = seen.guide === (c.guide !== false);
+    // a redraw while a person works: the section opened stays open and the field keeps the focus (final review)
+    const redraw = [];
+    if (c.redraw && !d.mobile) {
+      const got = JSON.parse(await evalJs(`(async () => { const r = ${LIVE};
+        const ssh = () => [...r.querySelectorAll('#ssh details')].find(x => x.querySelector('summary').textContent.includes('SSH'));
+        ssh().open = true; const input = ssh().querySelector('input'); input.focus(); input.value = 'bob';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        window.__reach = ${JSON.stringify(c.redraw)};
+        await new Promise(z => setTimeout(z, 6000));
+        const again = ssh(), focus = r.activeElement;
+        return JSON.stringify({ open: !!again && again.open, focus: focus ? focus.tagName : null, value: focus && focus.value,
+          link: !!r.querySelector('#ssh a.cta') }); })()`));
+      if (!got.link) redraw.push('the new answer was not drawn');
+      if (!got.open) redraw.push('the open SSH section closed on redraw');
+      if (got.focus !== 'INPUT' || got.value !== 'bob') redraw.push(`the field lost the focus (${got.focus}, ${JSON.stringify(got.value)})`);
+    }
     // on a computer, every folded way opened too: what it says, and how its boxes fit once open
     let opened = { problems: [] };
     if (!d.mobile && seen.guide) {
@@ -327,7 +347,7 @@ for (const [dn, d] of Object.entries(DEVICES)) {
       opened = judge(c, dn, JSON.parse(await evalJs(SEE)), 'open');
       await capture(join(OUT, `${c.name}-${dn}-ouvert.png`), d);
     }
-    const problems = [...(drawn ? [] : ['not drawn']), ...(guideOk ? [] : [`guide=${seen.guide}`]), ...first.problems,
+    const problems = [...(drawn ? [] : ['not drawn']), ...(guideOk ? [] : [`guide=${seen.guide}`]), ...first.problems, ...redraw,
       ...opened.problems.map(x => 'open: ' + x)];
     report.push({ case: c.name, device: dn, why: c.why, drawn, secure: seen.secure, guide: seen.guide, file,
       ok: !problems.length, problems, text: first.text.slice(0, 1500) });

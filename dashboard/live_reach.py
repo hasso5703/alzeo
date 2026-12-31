@@ -121,12 +121,14 @@ def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.
     used = {int(p) for p in tcp if str(p).isdigit()} | set(busy)
 
     def rules(target):
-        """The (host, port, public) of each "/" handler that proxies to target."""
+        """The (host, port, public) of each "/" handler that proxies to target over https. A rule made with --http has
+        its Web entry too, with HTTP on its port instead of HTTPS (ipn/serve.go, SetWebHandler): no secure context."""
         for hostport, conf in web.items():
             handlers = conf.get("Handlers") if isinstance(conf, dict) else None
             handler = handlers.get("/") if isinstance(handlers, dict) else None
             host, _, p = str(hostport).rpartition(":")
-            if isinstance(handler, dict) and host and p.isdigit() and proxies_to(handler.get("Proxy"), target):
+            https = isinstance(tcp.get(p), dict) and tcp[p].get("HTTPS") is True
+            if isinstance(handler, dict) and host and p.isdigit() and https and proxies_to(handler.get("Proxy"), target):
                 yield host, int(p), bool(funnel.get(hostport))
 
     def address(host, p):

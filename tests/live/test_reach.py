@@ -105,6 +105,19 @@ class Tailscale(unittest.TestCase):
         self.assertEqual(out["cmd"], "sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090"
                                      " && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
 
+    def test_a_rule_over_plain_http_is_no_https_address(self):
+        # `tailscale serve --http=80 30090` writes its Web entry too, with HTTP on its port (ipn/serve.go): the page it
+        # opens is no secure context, so no https address may be said of it (final review of v1.79.0)
+        plain = {"TCP": {"80": {"HTTP": True}}, "Web": {f"{NAME}:80": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:30090"}}}}}
+        out = ts(served=plain)
+        self.assertEqual(out["url"], None)
+        self.assertEqual(out["cmd"], "sudo tailscale serve --bg --https=8443 http://127.0.0.1:30090"
+                                     " && sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
+        # a relay served over plain http on 8444 is no relay: the cockpit and its relay go on the next free pair
+        plain_relay = {"TCP": {"8444": {"HTTP": True}}, "Web": {f"{NAME}:8444": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:30091"}}}}}
+        self.assertEqual(ts(served=plain_relay)["cmd"], "sudo tailscale serve --bg --https=9443 http://127.0.0.1:30090"
+                                                        " && sudo tailscale serve --bg --https=9444 http://127.0.0.1:30091")
+
     def test_a_public_rule_is_said_public(self):
         self.assertTrue(ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(443,)))["public"])
         self.assertFalse(ts(served=serve((443, "http://127.0.0.1:30090"), funnel=(8443,)))["public"])

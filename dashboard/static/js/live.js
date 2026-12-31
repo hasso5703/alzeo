@@ -1925,6 +1925,7 @@
         input.autocomplete = 'off';
         input.spellcheck = false;
         input.autocapitalize = 'off';
+        input.dataset.key = key;
         input.value = sshDraft[key] ?? value;
         input.oninput = () => {
           sshDraft[key] = input.value;
@@ -2039,19 +2040,24 @@
         ts = r.tailscale || {},
         sync = r.sync || {},
         here = r.here || {};
-      const ways = [];
-      if (here.box) ways.push(onBoxWay(r), tailscaleWay(r, true));
-      else if (device.phone) ways.push(tailscaleWay(r));
+      const ways = [],
+        way = (key, w) => ({ ...w, key });
+      if (here.box) ways.push(way('box', onBoxWay(r)), way('ts', tailscaleWay(r, true)));
+      else if (device.phone) ways.push(way('ts', tailscaleWay(r)));
       else {
-        const t = tailscaleWay(r),
-          s = syncWay(r),
-          h = sshWay();
+        const t = way('ts', tailscaleWay(r)),
+          s = way('sync', syncWay(r)),
+          h = way('ssh', sshWay());
         if (ts.url) ways.push(t, s, h);
         else if (sync.app) ways.push(s, t, h);
         else if (ts.installed && (here.tailnet || !sync.paired)) ways.push(t, s, h);
         else if (sync.paired) ways.push(s, t, h);
         else ways.push(h, s, t);
       }
+      // a redraw (the box's answer changed) keeps what the person was doing: the sections they opened, the field they
+      // were typing in (its text is kept by sshDraft)
+      const opened = new Set([...area.querySelectorAll('details.way[open]')].map((d) => d.dataset.key)),
+        focused = area.contains(root.activeElement) ? root.activeElement.dataset.key : null;
       const sections = ways.map((way, i) => {
         if (i === 0) {
           const section = node('section', '', 'way first'),
@@ -2064,6 +2070,8 @@
           summary = node('summary');
         summary.append(node('h3', way.title));
         details.append(summary, ...way.body);
+        details.dataset.key = way.key;
+        details.open = opened.has(way.key);
         // a command box measured while its section is closed has no height: measured again once it opens
         details.ontoggle = () => details.open && fitCommands();
         return details;
@@ -2091,6 +2099,7 @@
             ]
           : []),
       );
+      if (focused) area.querySelector(`input[data-key="${focused}"]`)?.focus({ preventScroll: true });
       requestAnimationFrame(fitCommands);
       // the monospace face may come in after the first measure, the shadow root's style too, and a narrower or wider
       // guide rewraps the text: measured again whenever its width changes (a desktop's first screen showed boxes
