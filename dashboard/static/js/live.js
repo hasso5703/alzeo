@@ -434,7 +434,7 @@
       volume += (energy - volume) * (energy > volume ? 0.45 : 0.14);
       const v = volume,
         t = reduce ? 2 : now / 1000,
-        R = Math.min(w * 0.39, h * 0.396) * (1 + 0.105 * v + 0.018 * Math.sin(t * 1.8));
+        R = Math.min(w * 0.355, h * 0.396) * (1 + 0.105 * v + 0.018 * Math.sin(t * 1.8));
       c.setTransform(px, 0, 0, px, 0, 0);
       c.clearRect(0, 0, w, h);
       c.translate(w * 0.5, h * 0.5 + Math.sin(t * 1.25) * h * 0.016);
@@ -1042,9 +1042,8 @@
           if (t)
             t.textContent =
               t.textContent.replace(/ …$/, '') +
-              (m.ok
-                ? ui(' · retour reçu', ' · result received')
-                : ui(' · erreur', ' · error') + (m.code ? ' ' + m.code : ''));
+              (m.ok ? ui(' · fait', ' · done') : ui(' · échec', ' · failed') + (m.code ? ' ' + m.code : ''));
+          if (t) t.classList.add(m.ok ? 'done' : 'failed');
           s.toolRefs?.delete(m.ref);
           break;
         }
