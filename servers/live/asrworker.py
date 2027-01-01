@@ -11,7 +11,23 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import speechlang as sl
 from locations import RUN
+from recognition import foreign
+from speechlang import normalized as norm
 from verify import Model
+
+
+def transcript(model, x, language, draft, block, peer=-1):
+    """Qwen's reading of the whole sound, in the conversation's language."""
+    tag = "language " + sl.PROFILES[language].name + "<asr_text>"
+    # Predictions never become part of the input audio or chat prompt.
+    # Only the full-signal verifier can populate the response.
+    out, _ = model(x, tag + draft, block, peer)
+    if not foreign(out, sl.PROFILES[language].name):
+        return out
+    # Qwen names the language it heard before the words, and on a short sound it can name the wrong one ("Oui." read
+    # as English "We.", a hum as Chinese): the draft of the recognizer of this conversation's language, of this very
+    # sound, stands then. With no words in the draft, the reading stays in the other language: not confirmed.
+    return tag + draft.strip() if norm(draft) else out
 
 
 def disconnected(s):
@@ -44,13 +60,8 @@ class Client(socketserver.StreamRequestHandler):
                 return
             if "\0" in draft:
                 return
-            # Predictions never become part of the input audio or chat prompt.
-            # Only the full-signal verifier can populate the response.
-            out, _ = self.server.model(
-                x,
-                "language " + sl.PROFILES[language].name + "<asr_text>" + draft,
-                self.server.block,
-                self.connection.fileno(),
+            out = transcript(
+                self.server.model, x, language, draft, self.server.block, self.connection.fileno()
             )
             if disconnected(self.connection):
                 return

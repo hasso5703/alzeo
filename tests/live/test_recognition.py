@@ -28,6 +28,25 @@ class Recognition(unittest.TestCase):
         self.assertIsNone(read("language French<asr_text>Lis<asr_text>nom.txt"))
         self.assertIsNone(read("Transcribe to English."))
 
+    def test_a_reading_in_another_language_is_not_confirmed(self):
+        # Seen in a French conversation: "Oui." came back as English "We.", a hum as "嗯。".
+        with rx.sl.use("ff_siwis"):
+            for raw in (
+                "language English<asr_text>We.",
+                "language English<asr_text>Stop two.",
+                "language Chinese<asr_text>嗯。",
+            ):
+                with self.subTest(raw=raw):
+                    self.assertIsNone(read(raw))
+            self.assertEqual(read("language French<asr_text>Oui."), "Oui.")
+            self.assertEqual(read("language None<asr_text>"), "")
+        with rx.sl.use("af_heart"):
+            self.assertEqual(read("language English<asr_text>Yes."), "Yes.")
+            self.assertIsNone(read("language French<asr_text>Oui."))
+        self.assertTrue(rx.foreign("language English<asr_text>We.", "French"))
+        for raw in ("language French<asr_text>Oui.", "language None<asr_text>", "We."):
+            self.assertFalse(rx.foreign(raw, "French"))
+
     def test_unconfirmed_filler_in_short_noise(self):
         with rx.sl.use("ff_siwis"):
             self.assertTrue(rx.unconfirmed_noise("嗯。", "", {"speech": 352}))
