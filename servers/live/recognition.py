@@ -4,32 +4,18 @@ import re
 import speechlang as sl
 from speechlang import normalized as norm
 
-# Qwen3-ASR names the language it heard, then gives the text. These names mean no speech.
-REPLY = re.compile(r"\s*language\s*([^<\r\n]{0,80})<asr_text>(.*)", re.S)
-SILENT = ("", "none", "unknown", "no speech")
-
-
-def foreign(raw, name):
-    """Speech the verifier heard in another language than the conversation's."""
-    match = REPLY.fullmatch(raw)
-    return bool(match) and match[1].strip() != name and match[1].strip().lower() not in SILENT
-
 
 def decode_asr(answer):
     item = answer["choices"][0]
     if item.get("finish_reason") != "stop":
         return None
     raw = item["message"]["content"]
-    match = REPLY.fullmatch(raw)
+    match = re.fullmatch(r"\s*language\s*([^<\r\n]{0,80})<asr_text>(.*)", raw, re.S)
     if not match:
         return None
     language, txt = match.groups()
-    if language.strip().lower() in SILENT:
+    if language.strip().lower() in ("", "none", "unknown", "no speech"):
         return ""
-    if language.strip() != sl.profile().name:
-        # One language per conversation. asrworker names this one when two readings of the sound
-        # share its words: a reading still named in another language is not confirmed.
-        return None
     if "<asr_text>" in txt or "<|im_" in txt:
         return None
     return re.sub(r"(?<=\w)\s*\.\s*(txt|md|json|csv|py|js)\b", r".\1", txt.strip(), flags=re.I)

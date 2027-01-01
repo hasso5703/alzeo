@@ -155,6 +155,7 @@ async def prepare(synthesize, h):
 class Cues:
     def __init__(self):
         self.last = 0
+        self.said_last = {}  # the last sentence each kind of step said
         self.recent = []
         self.tasks = set()
         self.acks = Acks()  # the echo of how the person ended, and what is really happening
@@ -294,7 +295,11 @@ class Cues:
                     if line in bank() and line not in self.recent[-2:]
                 ]
                 if lines:
-                    chosen = random.choice(lines)
+                    # never the same sentence twice in a row for one kind of step (two writes of one task said
+                    # "Je prépare le contenu du fichier." twice): the other one when there is one
+                    fresh = [line for line in lines if line != self.said_last.get(name)]
+                    chosen = random.choice(fresh or lines)
+                    self.said_last[name] = chosen
                     self.last = time.monotonic()
                     self.recent = (self.recent + [chosen])[-3:]
                     room.queue_speech(sid, chosen, job.start, "ack")
@@ -354,6 +359,10 @@ class Cues:
             job.announced = True
             if job.milestone and name in ("edit", "write", "read") and job.phase == "result":
                 room.queue_speech(sid, job.milestone, job.start, "milestone")
+                # said: the pulse does not say it again ("J’ai écrit index.html." then "J’ai écrit index.html. Je
+                # continue." 15 s later, on a long task)
+                self.recent = (self.recent + [job.milestone])[-3:]
+                job.signalled = (job.version, job.state())
             else:
                 room.queue_speech(sid, line, job.start, "ack")
 

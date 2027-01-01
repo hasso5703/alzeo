@@ -511,6 +511,31 @@ class AnnouncementTest(CueTest):
         await self.clock.advance(1)
         self.assertEqual(self.heard(room), [(1, cues.UPDATES["webfetch"], "ack")])
 
+    async def test_a_milestone_said_is_not_said_again_by_the_pulse(self):
+        # "J’ai écrit index.html." then, 15 s later, "J’ai écrit index.html. Je continue." on a long task
+        room, job = self.scene(ack_allowed=True, announced=True, start=self.clock.now - 10)
+        job.milestone, job.phase = "J’ai écrit index.html.", "result"
+        job.status = job.milestone + " Je continue."
+        self.cue.update(room, job, "write")
+        await self.clock.advance(1)
+        self.assertEqual(self.heard(room), [(1, "J’ai écrit index.html.", "milestone")])
+        self.start_pulse(room)
+        await self.clock.advance(90)
+        self.assertEqual(self.heard(room), [])
+
+    async def test_a_kind_of_step_never_says_the_same_sentence_twice_in_a_row(self):
+        said = []
+        with mock.patch.object(cues.random, "choice", lambda seq: seq[0]):  # the same draw each time: no luck
+            for n in range(4):
+                room, job = self.scene(ack_allowed=True, tool="write", phase="preparing")
+                self.cue.recent = []  # other cues said in between
+                self.cue.last = self.clock.now - 60
+                self.cue.transition(room, job, "write", 0.1)
+                await self.clock.advance(8)
+                said += [text for _, text, _ in self.heard(room)]
+        self.assertEqual(len(said), 4)
+        self.assertTrue(all(a != b for a, b in zip(said, said[1:])), said)
+
     async def test_no_cue_when_task_is_finished_busy_superseded_or_silent(self):
         blockers = {
             "contrôle : canal libre": None,

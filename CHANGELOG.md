@@ -94,10 +94,9 @@ OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
   not typed by you, and that it has seen them.
 - While you speak, your words appear in your own bubble and are replaced there
   by the final recognition; a sentence that completes an unfinished one takes
-  its bubble, also in the saved history. A word or two the final recognition
-  reads in another language (“Oui.” heard as English “We.”) keeps the draft of
-  this conversation's recognizer; a whole sentence in another language is kept
-  as heard.
+  its bubble, also in the saved history. A word the recognition reads in
+  another language is read by the relay with the session: “We.” right after
+  its question is a yes, “Okej, stopp.” a stop.
 - The instructions are written once, in English, with examples in the
   language you speak. Errors say what happened instead of asking you to
   rephrase. In the default folder, OpenCode knows its working folder, today's

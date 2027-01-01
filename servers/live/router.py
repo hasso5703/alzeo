@@ -125,6 +125,7 @@ EXAMPLES = {
          "Arrête le fichier liste.", "A", "Celui-là était déjà terminé. Je continue l’affiche."),
         ("", FR_W, "Ouais.", "K", None),
         ("", FR_W, "Et aussi le", "J", None),
+        ("", FR_W, "Bon, je te raconte ma soirée. Hier on est allés au cinéma avec Léa. Et après,", "J", None),
         ("", FR_W, "Chut, continue sans parler.", "F", None),
         ("", FR_W, "Arrête de parler, écris-moi seulement.", "F", None),
         ("", FR_W, "Crée aussi un fichier notes.txt, mais sans le son.", "B", None),
