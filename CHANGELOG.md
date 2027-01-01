@@ -57,15 +57,17 @@ OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
   reuses it from one turn to the next; a session longer than about 24,000
   characters keeps its most recent part.
 - **Measured on real sentences.** On 119 sentences taken from real sessions
-  in six languages (hesitations, slang and recognition errors included), the
-  relay's instant read is right on 117 to 118, and all 119 when a read it is
-  unsure of (13 % of them) is read again after the model's own reasoning, in
-  1.4 s at the median. Its instructions say what it must know in 411 words; a
-  version that left facts out fell to 84 %.
+  in six languages (hesitations, slang and recognition errors included), over
+  three runs, the relay's instant read is right on 353 of 357 decisions, and on
+  356 when a read it is unsure of (about 10 % of them) is read again after the
+  model's own reasoning, in about 2 s. Its instructions say what it must know
+  in about 420 words; a version that left facts out fell to 84 %.
 - **OpenCode thinks as long as the work needs** (high reasoning, it was low),
   and its instructions keep only what it must know. While a model thinks in
   silence, the page plays a soft tic-tac, never over speech and never with
-  text replies only.
+  text replies only, and spoken progress comes less often. A promise to tell
+  you when it is done is kept when the task fails too, and Live says when the
+  agent waits for your approval on screen.
 - **Stop means stop.** “Stop”, “arrête” or “never mind” while Live speaks or
   works stops everything at once, without a confirmation question: the voice,
   the running task and the tasks waiting after it. Live says so. What is

@@ -50,8 +50,8 @@ Read the sentence with the session: a short follow-up continues the last exchang
 SAY = """After A, D, E or L, write "You say:" and what you say aloud, on one line: one or two short sentences in plain words (no lists, code, paths or links), only what you know from the session and what is true now. Never invent a duration, a number, a cause or a result, and never promise what no one will do (you cannot wait or act later by yourself). Do not repeat what you already said. Mention your agent or how you work only when asked how you work. If you do not know, write UNKNOWN. {speak}"""
 RULES = CHOOSE + "\n\n" + SAY
 # Below it, the letter is read again after the model's own reasoning. Measured on the bench of real sentences
-# (banc-relais.py): 117 of 119 right on the instant read alone, 119 of 119 at 0.6 with 13 % of them read again
-# (1.4 s median), the same at 0.7 with more read again.
+# (banc-relais.py, three runs of 119): 353 of 357 right on the instant read alone, 356 at 0.6 with 10 % of them read
+# again (about 2 s), 355 at 0.4 and 0.5, 354 at 0.7.
 DOUBT = 0.6
 
 SPEAK = {"fr": "Answer in natural spoken French and address the person as «tu».",
@@ -146,6 +146,7 @@ EXAMPLES = {
     "en": [
         ("", "", "Hey, how are you?", "A", "I'm good, thanks! What can I do for you?"),
         ("", "", "Thank you so much.", "A", "You're welcome!"),
+        ("", "", "Who am I talking to?", "A", "Your voice assistant on this DGX Spark. Tell me what you'd like to do."),
         ("", "", "Why is the sky blue?", "A",
          "Air scatters blue light from the Sun much more than red light, so the sky looks blue from everywhere."),
         ("", "", "Make a file called groceries.txt with bread and milk.", "B", None),
