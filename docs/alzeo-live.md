@@ -167,14 +167,13 @@ for progress, add to the task or correct it, or ask it to work silently. To hear
 replies again, ask it to speak. Check the label under your words to see what
 Live did with them.
 
-OpenCode runs the task. A separate request to the same Nano model answers you
-at once, whether OpenCode works or not. It reads the session as it went (what
-you said, every answer, the agent's steps), then what is true now (the time,
-the running task, what finished or stopped, the files of the session). It does
-not see the contents of the files. A very long session keeps its most recent
-part. A correction cannot undo an action that already ran.
-
-One classifier on the Nano reads each sentence with what Live is doing:
+OpenCode runs the task. A relay on the same Nano model reads each sentence
+you say, whether OpenCode works or not, with the session as it went (what you
+said, every answer, the agent's steps) and what is true now (the time, the
+running task, what finished or stopped, the files of the session). It does not
+see the contents of the files, and a very long session keeps its most recent
+part. It decides what to do with the sentence and, when it answers, says the
+answer itself:
 
 - a question Live answers itself, a status question, or a question about what
   was said before: answered, nothing is sent;
@@ -185,8 +184,13 @@ One classifier on the Nano reads each sentence with what Live is doing:
 - a sentence cut by a pause: Live waits and joins it to what you say next;
 - a “hmm” or a “yeah” alone: nothing is answered or sent.
 
+When the relay is unsure, it reads the sentence again after a moment of
+thought; while a model thinks in silence, you hear a soft tic-tac. A correction
+cannot undo an action that already ran.
+
 A long result is read up to two sentences, and the rest stays on screen. Say
-“read it all” to hear everything. Links and file paths are shown, never read out.
+“read it all” to hear everything. A link is said as “the link on screen”, and a
+file or folder path by its last name.
 
 A sentence that starts with “OpenCode” goes to OpenCode as said. One that starts
 with “Relay” (“Relais” in French) is answered without starting work. With each
