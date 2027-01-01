@@ -20,12 +20,16 @@ FR = {
     # "relais" is a common word too (un relais électrique, prendre le relais): named alone, or "le relais" spoken to
     "relay": r"relais?(?: vocal)?",
     # not to involve OpenCode, named: stays with the relay even when OpenCode is spoken to
+    # not to involve OpenCode, as the person's own instruction opening its clause ("ne dis rien à OpenCode", "tu ne dois
+    # pas le lui transférer", "réponds sans le dire à OpenCode"), never a description ("le script ne demande plus la clé
+    # à OpenCode"): stays with the relay, unless the sentence also asks to pass something on
     "keep": (
+        r"(?:^|[,;:] *)" + r"CLAUSE(?:reponds|repond|reponds moi|dis moi|parle moi|explique moi|fais le|fais ca)\b[^,;:]*"
         r"\bsans GAP{{0,3}}?(?:renvoy|transmet|transfer|envoy|fair\w* suivre|demand|dire|le dire|en parler)\w* "
         r"(?:\w+ ){{0,3}}?(?:a |au ){agent}\b",
-        r"\b(?:ne|n) GAP{{0,3}}?(?:renvoi|transmet|transf[e]r|envoi|dis|dites|demande|parle)\w* (?:\w+ ){{0,2}}?"
-        r"(?:pas|rien|plus|jamais) (?:\w+ ){{0,3}}?(?:a |au |de ){agent}\b",
-        r"\b(?:ne|n) (?:dois|doit|devais|devait|faut|fallait) (?:pas|plus|rien) GAP{{0,2}}?"
+        r"(?:^|[,;:] *)CLAUSE(?:(?:tu|vous) )?(?:ne|n) GAP{{0,3}}?(?:renvoi|transmet|transf[e]r|envoi|dis|dites|demande|parle)\w* "
+        r"(?:\w+ ){{0,2}}?(?:pas|rien|plus|jamais) (?:\w+ ){{0,3}}?(?:a |au |de ){agent}\b",
+        r"(?:^|[,;:] *)CLAUSE(?:(?:tu|vous|il) )?(?:ne|n) (?:dois|doit|devais|devait|faut|fallait) (?:pas|plus|rien) GAP{{0,2}}?"
         r"(?:renvoy|transmet|transfer|envoy|dire|demand)\w* (?:\w+ ){{0,3}}?(?:a |au ){agent}\b",
         r"\b(?:uniquement|seulement|juste) (?:en tant que|comme) (?:le )?relais",
     ),
@@ -40,47 +44,54 @@ FR = {
     # to pass "it" on to "him", the one voice that can act on it ("transmets-le-lui", "dis-lui de mettre du bleu")
     "send_it": r"\b(?:transmet\w*|renvoie\w*|renvoyez|transf[eè]re\w*|transf[eé]rez|fais suivre|faites suivre|passe|passez)"
     r"(?: le| la| les| ca| ça)? lui\b|\b(?:dis|dites|rappelle|rappelez|explique|expliquez|demande|demandez) lui\b"
-    r"|\bpr[eé]vien(?:s|z|nes)? le\b|\b(?:fais|faites) lui suivre\b",
+    r"|\bpr[eé]vien(?:s|z|nes)? le\b|\b(?:fais|faites) lui suivre\b"
+    r"|\b(?:le |la |les )?lui (?:dire|demander|transmettre|renvoyer|expliquer|rappeler|faire suivre)\b",
     # what makes it no request: a negation before it, or right after it ("dis-lui rien"), the person speaking of
     # herself ("je lui dirai"), or a question about what was done ("tu l'as dit à OpenCode ?")
     "not": r"\b(?:ne|n|pas|jamais|sans|rien)\b",
     "after_not": r"^\s*(?:rien|pas|plus|jamais)\b",
     "self": r"\b(?:je|j|on)\b",
-    "past": r"\b(?:ai|as|a|avons|avez|ont|avais|avait|avions|aviez|avaient)\s+(?:(?:le|la|les|l|lui|leur|y|en|me|m|te|t)\s+)*$",
-    "talk": r"\b(?:je|j) (?:te |vous )?(?:parl|m adress)\w* (?:a |au )?(?:toi )?,? ?(?:le )?{name}\b",
+    "past": r"\b(?:ai|as|a|avons|avez|ont|avais|avait|avions|aviez|avaient)\s+(?:(?:le|la|les|l|lui|leur|y|en|me|m|te|t|deja"
+    r"|déjà|bien|aussi|vraiment|pense|pensé|pense a|pensé à|reussi|réussi|reussi a|réussi à)\s+)*$",
+    "talk": r"\b(?:je|j) (?:te |vous )?(?:parl|m adress)\w* (?:a |au )?(?:toi )?,? ?(?:le )?{name}\b"
+    r"(?= *(?:[,?.!:]|$|pas\b|la\b|là\b|maintenant\b|seulement\b|uniquement\b))",
     # a bare name opens a sentence spoken to it, with or without its comma ("OpenCode peux-tu...", "Relais, ...")
     "start": r"^" + LEAD + r"(?:toi )?{name}\b *(?:,|:|tu |toi |t |est ce que |peux tu |pourrais tu |dis moi |reponds )",
     # "le relais, ..." is the relay only when spoken to after it: "le relais, mets-le sur la broche" is about a part
-    "start_the": r"^" + LEAD + r"le {name}\b *, *(?:tu |toi |t |te )",
-    "end": r"(?:,|\btoi) *(?:le )?{name} *[?.!]*$",
+    "start_the": r"^" + LEAD + r"le {name}\b *, *(?:tu |toi |t |te )(?!le |la |les |l |lui )",
+    # at the end: "..., relais ?", or "le relais" after a comma when the person speaks to "tu" ("tu es bête, le relais")
+    "end": r"(?:,|\btoi) *{name} *[?.!]*$|(?=.*\b(?:tu|toi|t|te)\b).*(?:,|\btoi) *le {name} *[?.!]*$",
     "you_are": r"\b(?:tu es|toi tu es|t es) (?:le )?{name}\b",
 }
 EN = {
     "agent": r"open ?-?co(?:de?|rd)s?",
     "relay": r"(?:voice )?relay",
     "keep": (
-        r"\bwithout GAP{{0,2}}?(?:pass|send|forward|relay|transmit|tell|ask|bother|involv)\w* (?:\w+ ){{0,3}}?"
-        r"(?:to |on to )?{agent}\b",
-        r"\b(?:don t|do not|dont|never) GAP{{0,2}}?(?:pass|send|forward|relay|transmit|tell|ask|bother|involve)\w* "
-        r"(?:\w+ ){{0,3}}?(?:to |on to )?{agent}\b",
+        r"(?:^|[,;:] *)CLAUSE(?:answer|answer me|reply|tell me|talk to me|do it|do that)\b[^,;:]*\bwithout GAP{{0,2}}?"
+        r"(?:pass|send|forward|relay|transmit|tell|ask|bother|involv)\w* (?:\w+ ){{0,3}}?(?:to |on to )?{agent}\b",
+        r"(?:^|[,;:] *)CLAUSE(?:(?:you|please|just) )?(?:don t|do not|dont|never) GAP{{0,2}}?(?:pass|send|forward|relay"
+        r"|transmit|tell|ask|bother|involve)\w* (?:\w+ ){{0,3}}?(?:to |on to )?{agent}\b",
         r"\b(?:only|just) as (?:the )?relay\b",
     ),
     "send": r"\b(?:pass|send|forward|relay|transmit|tell|ask|remind)(?: it| this| that| them)?(?: on| along)? (?:to |on to )?"
-    r"{agent}\b|\blet {agent} (?!finish|be\b|work|continue|keep|rest)\w+",
-    "send_it": r"\b(?:pass|forward|relay) (?:it|this|that) (?:on|along)\b|\bforward (?:it|this|that)\b|\btell (?:him|it|them)\b"
-    r"|\blet (?:him|it|them) know\b",
+    r"{agent}\b|\blet {agent} (?:know|handle|deal with|take over|take care|fix|do|check|run|try|look)\b",
+    "send_it": r"\b(?:pass|forward|relay) (?:it|this|that) (?:on|along)\b|\bforward (?:it|this|that)\b"
+    r"|\b(?:tell|ask) (?:him|it|them)\b|\blet (?:him|it|them) know\b",
     "not": r"\b(?:don t|do not|dont|never|not|without|no)\b",
     "after_not": r"^\s*(?:nothing|not)\b",
     "self": r"\b(?:i|i ll|i m|we|we ll|me)\b",
-    "past": r"\b(?:did|didn t|have|has|had)\s+(?:(?:you|i|we|they|he|she|it)\s+)?$",
-    "talk": r"\b(?:i m|i am|im) (?:talking|speaking) to (?:you )?,? ?(?:the )?{name}\b",
+    "past": r"\b(?:did|didn t|have|has|had)\s+(?:(?:you|i|we|they|he|she|it)\s+)?(?:(?:already|also|really|ever|just"
+    r"|actually|even|remember to|manage to|get to|remembered to|managed to)\s+)*$",
+    "talk": r"\b(?:i m|i am|im) (?:talking|speaking) to (?:you )?,? ?(?:the )?{name}\b(?= *(?:[,?.!:]|$|not\b|now\b|only\b))",
     "start": r"^" + LEAD + r"{name}\b *(?:,|:|can you |could you |would you |will you |please |tell me |answer )",
     "start_the": r"^" + LEAD + r"the {name}\b *, *(?:you |can you |could you |will you |would you |tell me |answer )",
     "end": r", *(?:the )?{name} *[?.!]*$",
     "you_are": r"\byou(?: re| are) (?:the )?{name}\b",
 }
+# a clause's opening words before the instruction it gives
+CLAUSE = r"(?:(?:" + "|".join(w for w in OPENERS.split("|") if w != "hé") + r"|alors|juste|just|please|stp|s il te plait) )*"
 for rules in (FR, EN):
-    rules["keep"] = tuple(k.replace("GAP", GAP) for k in rules["keep"])
+    rules["keep"] = tuple(k.replace("GAP", GAP).replace("CLAUSE", CLAUSE) for k in rules["keep"])
 RULES = {"fr": FR, "en": EN}
 # in the other languages, only a sentence that starts by naming OpenCode ("OpenCode, ...") is known to be for it
 OTHER = re.compile(r"^" + LEAD + FR["agent"] + r"\b *[,:]")
@@ -101,7 +112,8 @@ NEXT = (r"(?:regarde|mets|fais|ajoute|enleve|enlève|supprime|lis|ouvre|change|r
         r"|keep|try)\b")
 CORRECTION = re.compile(r"^(?:arr[eê]te[sz]?|stoppe[sz]?)\s+(?:de\s|d\s|d['’])(?!" + WORK + r")"
                         r"|^stop\s+(?!every|any|some|nothing|working|running|doing|it\b|that\b|this\b)\w+ing\b"
-                        r"|(?:[,;]|\s(?:et|puis|ensuite|and|then))\s+" + NEXT, re.I)
+                        r"|(?:[,;]|\s(?:et|puis|ensuite|and|then))\s+" + NEXT + r"(?!\s+(?:pas|plus|rien|jamais)\b)", re.I)
+MOST = 1000  # characters read: a turn of speech is far shorter, and a regex stays linear in practice
 
 
 # a negation of forgetting or hesitating asks to do it: "il ne faut pas oublier de", "sans oublier de", "oublie pas de"
@@ -149,9 +161,11 @@ def addressee(text, lang=None):
     """'agent', 'relay' or None, for a sentence in a language whose names and phrasings are known."""
     rules = RULES.get(lang or sl.lang())
     if not rules:
-        return "agent" if OTHER.search(flat(text)) else None
+        return "agent" if OTHER.search(flat(str(text)[:MOST])) else None
+    text = str(text)[:MOST]
     s, agent = flat(text), rules["agent"]
-    if any(re.search(p.format(agent=agent), s) for p in rules["keep"]):
+    asked = asks_to_send(rules, text)
+    if not asked and any(re.search(p.format(agent=agent), s) for p in rules["keep"]):
         return "relay"
     named = {
         who
@@ -159,14 +173,14 @@ def addressee(text, lang=None):
         for form in ("talk", "start", "start_the", "end", "you_are")
         if re.search(rules[form].format(name=rules[who]), s)
     }
-    if named == {"agent"} or asks_to_send(rules, text):
+    if named == {"agent"} or asked:
         return "agent"
     return "relay" if named == {"relay"} else None
 
 
 def correction(text):
     """A stop said to OpenCode that corrects the work rather than ends it."""
-    return bool(CORRECTION.search(bare(text).strip()))
+    return bool(CORRECTION.search(bare(str(text)[:MOST]).strip()))
 
 
 def bare(text):

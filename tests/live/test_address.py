@@ -116,6 +116,26 @@ class Names(unittest.TestCase):
             ("en", "The relay you added is wrong, fix it.", None),
             ("en", "Is OpenCode still working?", None),
             ("en", "Write a script that doesn't send email.", None),
+            # a request wins over a negation in another clause; a description is no instruction; hardware relays
+            ("en", "Don't ask OpenCode to test, tell OpenCode to commit.", "agent"),
+            ("fr", "Ne dis pas à OpenCode de tester, dis-lui de commiter.", "agent"),
+            ("en", "Don't tell OpenCode about the colors, just tell him to fix the bug.", "agent"),
+            ("fr", "Relais, tu peux lui dire de lancer les tests ?", "agent"),
+            ("fr", "Relais, tu peux le lui transmettre ?", "agent"),
+            ("fr", "Relais, va lui dire de tester.", "agent"),
+            ("en", "Relay, can you ask him to run the tests?", "agent"),
+            ("fr", "Mais tu es bête, le relais.", "relay"),
+            ("en", "Relay, let OpenCode cook.", "relay"),
+            ("en", "Relay, did you really tell him?", "relay"),
+            ("en", "The script never asks OpenCode for the key, fix it.", None),
+            ("fr", "Le script ne demande plus la clé à OpenCode, regarde pourquoi.", None),
+            ("fr", "Le proxy n’envoie plus rien à OpenCode, regarde pourquoi.", None),
+            ("fr", "Le relais, tu le mets sur la broche cinq.", None),
+            ("fr", "Ajoute le capteur, le moteur, le relais.", None),
+            ("en", "I'm talking to the relay board over I2C, fix the driver.", None),
+            ("en", "Did you already tell OpenCode?", None),
+            ("en", "Did you remember to tell OpenCode to run the tests?", None),
+            ("fr", "Est-ce que tu as pensé à dire à OpenCode de tester ?", None),
             # other languages: only "OpenCode," at the start
             ("es", "OpenCode, mira esto.", "agent"),
             ("es", "Mira esto, OpenCode.", None),
@@ -124,12 +144,22 @@ class Names(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(address.addressee(text, lang), who)
 
+    def test_a_long_sentence_is_read_in_time(self):
+        import time
+        for text in ("n dis lui " * 400, "ne " * 1500, "sans oublier de " * 300, "relais, " * 500):
+            t0 = time.perf_counter()
+            for lang in ("fr", "en"):
+                address.addressee(text, lang)
+                address.correction(text)
+            self.assertLess(time.perf_counter() - t0, 1.0, text[:20])
+
     def test_which_stops_are_corrections(self):
         for text, fix in [
             ("OpenCode, arrête de toucher au CSS.", True), ("OpenCode, stop touching the CSS.", True),
             ("OpenCode, arrête, et regarde le footer.", True), ("OpenCode, arrête ce que tu fais.", False),
             ("OpenCode, stop everything.", False), ("OpenCode, arrête de travailler.", False),
             ("OpenCode, stop, right now.", False), ("OpenCode, arrête.", False),
+            ("OpenCode, arrête, continue pas.", False), ("OpenCode, arrête et fais plus rien.", False),
         ]:
             with self.subTest(text=text):
                 self.assertIs(address.correction(text), fix)
