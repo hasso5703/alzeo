@@ -108,9 +108,9 @@ OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
 At its first start after the update, Live shows its setup once more: its model
 list changed (the memory search's model left it), so it prepares a new folder.
 The files that did not change are taken from the previous folder, or from the
-speech lane, and checked: nothing is downloaded, with or without the speech
-lane, and a box offline can still start Live. The previous folder stays, with
-the memory search's model in it.
+speech lane, and checked: updating from v1.78.0, nothing is downloaded, with or
+without the speech lane, and a box offline can still start Live. The previous
+folder stays, with the memory search's model in it.
 
 ### A dark Live screen
 
