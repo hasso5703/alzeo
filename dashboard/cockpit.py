@@ -12290,15 +12290,32 @@ def draw_code(session: tuple[str, int, str] | None) -> str | None:
             codes = [c for c in (codes if isinstance(codes, list) else []) if code_entry_end(c, now) is not None]
             mine = [c for c in codes if c.get("by") == "page"]
             theirs = [c for c in codes if c.get("by") != "page"][-CODES_KEEP:]
-            entry = {"h": code_hash(code), "exp": now + CODE_TTL_S, "by": "page", "kind": kind, "born": born}
-            if kind == "sesl":
-                entry["drawer"] = sig     # signed out, that session's codes sign nothing in (as REVOKED holds it)
+            # drawer: the drawing session's signature, as REVOKED holds it; its sign-out takes its codes
+            entry = {"h": code_hash(code), "exp": now + CODE_TTL_S, "by": "page", "kind": kind, "born": born, "drawer": sig}
             if not write_codes(theirs + (mine + [entry])[-PAGE_KEEP:]):
                 return None
     except OSError:
         return None
     audit({"kind": "code_drawn", "by": "page", "session": kind})
     return code
+
+
+def drop_page_codes(drawer: str) -> None:
+    """The codes a session drew go with its sign-out (a 12-hour one's too: nothing of it is revoked, but its codes are)."""
+    now, f = time.time(), CONFIG_DIR / CODES_FILE
+    try:
+        with codes_locked():
+            try:
+                codes = json.loads(f.read_text()).get("codes", [])
+            except Exception:
+                return
+            codes = [x for x in (codes if isinstance(codes, list) else []) if code_entry_end(x, now) is not None]
+            for x in codes:
+                if x.get("by") == "page" and x.get("drawer") == drawer:
+                    CODES_USED[x["h"]] = float(x["exp"])
+            write_codes([x for x in codes if not (x.get("by") == "page" and x.get("drawer") == drawer)])
+    except OSError:
+        return
 
 
 def spend_code(typed: str) -> bool:
@@ -13022,6 +13039,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # written stayed signed in on its browser, a shared computer's (eighth code review of v1.64.3). A copy of its
             # cookie elsewhere still signs in then, and the sign-in page says so.
             warning = None
+            if (gone := session_of(self.headers.get("Cookie"))) is not None:
+                drop_page_codes(gone[2])      # the codes this session drew sign nothing in after its sign-out
             if not revoke(self.headers.get("Cookie")):
                 warning = ("Signed out on this browser, but its sign-out could not be written in the config folder: a "
                            "copy of its cookie on another device still signs in. Sign in, then sign out again once the "

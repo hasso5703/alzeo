@@ -434,12 +434,14 @@ class Login(Base):
             self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
 
     def test_a_code_of_a_session_signed_out_signs_nothing_in(self):
-        st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY, "remember": True})
-        kept = hdrs.get("Set-Cookie", "").split(";")[0]
-        code = self.draw(kept)
-        st, _, _ = self.req("POST", "/api/logout", {"csrf": self.csrf(kept)}, cookie=kept)
-        self.assertEqual(st, 200)
-        self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
+        for remember in (True, False):
+            with self.subTest(remember=remember):
+                st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY, "remember": remember})
+                cookie = hdrs.get("Set-Cookie", "").split(";")[0]
+                code = self.draw(cookie)
+                st, _, _ = self.req("POST", "/api/logout", {"csrf": self.csrf(cookie)}, cookie=cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
 
     def test_a_sign_in_by_key_spends_the_code_left_in_its_field(self):
         code = self.draw(self.login())

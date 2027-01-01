@@ -30,72 +30,109 @@ SEEN = "Vu par la voix · aucun envoi"
 
 class Names(unittest.TestCase):
     def test_who_a_sentence_names(self):
+        # every sentence the reviews of v1.79.0 raised: keeping one with the relay is the costly mistake
         cases = [
+            # named openings, with or without their comma
             ("fr", "Je m’adresse à toi OpenCode, est-ce que tu vois ce que le relais me répond ?", "agent"),
             ("fr", "Non, je parle à Open Code, il faut que tu le lui renvoies.", "agent"),
             ("fr", "Renvoie à Open Code et dis-lui que j’avais parlé au relais avant.", "agent"),
             ("fr", "Avant ça j’avais parlé au relais, tu ne l’as pas vu, c’est bien ça, Open Code ?", "agent"),
-            ("fr", "Relais, tu peux dire à OpenCode de vérifier ?", "agent"),
             ("fr", "OpenCode, fais un résumé sans l’envoyer par mail.", "agent"),
+            ("fr", "OpenCode peux-tu lancer les tests ?", "agent"),
+            ("en", "OpenCode could you check the footer?", "agent"),
+            ("fr", "Salut OpenCode, regarde le pied de page.", "agent"),
+            ("fr", "Open Cod, lis le fichier.", "agent"),
+            ("fr", "Non, OpenCode, arrête la tâche.", "agent"),
+            ("en", "OpenCode, check the logs.", "agent"),
             ("fr", "Toi tu es le relais qui me répond, n’est-ce pas ?", "relay"),
+            ("fr", "Relais, quelle heure est-il ?", "relay"),
+            ("fr", "Relais tu peux me dire l’heure ?", "relay"),
+            ("en", "Relay, what time is it?", "relay"),
+            ("en", "I'm talking to the relay, not OpenCode.", "relay"),
+            # not to involve OpenCode, named
             ("fr", "Non, je m’adressais à toi le relais, tu ne dois pas le transférer à Open Code.", "relay"),
             ("fr", "Alors le relais, tu me réponds sans le transmettre à OpenCode ?", "relay"),
             ("fr", "Réponds uniquement en tant que relais vocal, sans renvoyer des choses à OpenCord.", "relay"),
             ("fr", "Ne dis rien à OpenCode, c’est entre nous.", "relay"),
-            ("fr", "Tu ne dois pas le transférer.", "relay"),
+            ("fr", "Ne dis pas à OpenCode de tester.", "relay"),
+            ("fr", "Réponds sans demander à OpenCode.", "relay"),
+            ("fr", "Réponds sans le dire à OpenCode.", "relay"),
+            ("en", "Don't ask OpenCode, just answer me.", "relay"),
+            ("en", "Don't tell OpenCode about this.", "relay"),
+            # passing it on reaches OpenCode, however it is asked
+            ("fr", "Relais, tu peux dire à OpenCode de vérifier ?", "agent"),
+            ("fr", "Relais, c’est bon, dis à OpenCode de lancer les tests.", "agent"),
+            ("fr", "Relais, préviens OpenCode que j’arrive.", "agent"),
+            ("fr", "Relais, transmets-le-lui.", "agent"),
+            ("fr", "Relais, dis-lui de mettre du bleu.", "agent"),
+            ("fr", "Relais, maintenant dis-lui de continuer.", "agent"),
+            ("fr", "Relais, du coup dis-lui de tester.", "agent"),
+            ("fr", "Relais, fais-lui suivre.", "agent"),
+            ("fr", "Envoyez ça à OpenCode.", "agent"),
+            ("fr", "Faites suivre à OpenCode.", "agent"),
+            ("fr", "transfere ca a OpenCode", "agent"),
+            ("fr", "N’oublie pas de transmettre ça à OpenCode.", "agent"),
+            ("fr", "Il ne faut pas oublier d’envoyer ça à OpenCode.", "agent"),
+            ("fr", "Sans oublier de transmettre à OpenCode le fichier.", "agent"),
+            ("en", "Relay, pass it on.", "agent"),
+            ("en", "Relay, forward that.", "agent"),
+            ("en", "Relay, could you pass it on?", "agent"),
+            ("en", "Relay, can you tell him to run the tests?", "agent"),
+            ("en", "Relay, then tell him to commit.", "agent"),
+            ("en", "Relay, let OpenCode know I'm back.", "agent"),
+            ("en", "Relay, let OpenCode handle it.", "agent"),
+            ("en", "Just relay this to OpenCode.", "agent"),
+            ("en", "Tell OpenCode to stop reading files.", "agent"),
+            ("en", "Don't forget to tell OpenCode to run the tests.", "agent"),
+            ("en", "Don't send it yet, tell OpenCode to run the tests first.", "agent"),
+            # a negation, a question about what was done, or the person's own plan is no request
+            ("fr", "Relais, ne dis-lui rien.", "relay"),
+            ("fr", "Relais, dis-lui rien.", "relay"),
+            ("en", "Relay, don't pass it on.", "relay"),
+            ("en", "Relay, never forward this.", "relay"),
+            ("en", "Relay, did you tell him?", "relay"),
+            ("en", "Relay, what should I tell them?", "relay"),
+            ("en", "Relay, did you pass it on to OpenCode?", "relay"),
+            ("en", "Relay, let OpenCode finish.", "relay"),
+            ("fr", "Qu’est-ce que j’ai demandé à OpenCode tout à l’heure ?", None),
+            ("fr", "Tu l’as envoyé à OpenCode ?", None),
+            ("fr", "Tu l’as transfere a OpenCode ?", None),
+            ("en", "What did you send to OpenCode?", None),
+            ("en", "I'll tell them tomorrow.", None),
+            # neither voice named: the classifiers decide, as before
             ("fr", "C’est OpenCode qui a répondu ou c’est le relais ?", None),
             ("fr", "OpenCode est-il en train de travailler ?", None),
+            ("fr", "Tu ne dois pas le transférer.", None),
             ("fr", "Fais un script sans envoyer de mail.", None),
             ("fr", "Il ne faut pas envoyer de mail aux clients.", None),
             ("fr", "Ne l’envoie pas encore.", None),
             ("fr", "Mets le relais électrique dans le schéma.", None),
-            ("en", "OpenCode, check the logs.", "agent"),
-            ("en", "Tell OpenCode to stop reading files.", "agent"),
-            ("en", "Relay, what time is it?", "relay"),
-            ("en", "Don't tell OpenCode about this.", "relay"),
-            ("en", "Is OpenCode still working?", None),
-            ("en", "Write a script that doesn't send email.", None),
-            # passing it on reaches OpenCode, whoever is spoken to; a question about what was passed on does not
-            ("fr", "Relais, transmets-le-lui.", "agent"),
-            ("fr", "Relais, dis-lui de mettre du bleu.", "agent"),
-            ("fr", "Relais, préviens OpenCode que j’arrive.", "agent"),
-            ("fr", "Relais, rappelle à OpenCode de lancer les tests.", "agent"),
-            ("fr", "Il ne faut pas oublier d’envoyer ça à OpenCode.", "agent"),
-            ("fr", "Qu’est-ce que j’ai demandé à OpenCode tout à l’heure ?", None),
-            ("fr", "Tu l’as envoyé à OpenCode ?", None),
             ("fr", "Le relais, mets-le sur la broche quatre.", None),
-            ("fr", "Salut OpenCode, regarde le pied de page.", "agent"),
-            ("en", "Relay, pass it on.", "agent"),
-            ("en", "Just relay this to OpenCode.", "agent"),
-            ("en", "Don't forget to tell OpenCode to run the tests.", "agent"),
-            ("en", "What did you tell OpenCode?", None),
-            ("en", "Did you send it to OpenCode?", None),
+            ("fr", "Le relais tu l’as branché où ?", None),
+            ("en", "Don't send that email yet.", None),
+            ("en", "Never send this to production.", None),
+            ("en", "Don't forward it, just tell me.", None),
             ("en", "Only relay errors to Sentry, not warnings.", None),
             ("en", "The relay you added is wrong, fix it.", None),
-            ("fr", "OpenCode peux-tu lancer les tests ?", "agent"),
-            ("en", "OpenCode could you check the footer?", "agent"),
-            ("fr", "Relais tu peux me dire l’heure ?", "relay"),
-            ("fr", "Relais, c’est bon, dis à OpenCode de lancer les tests.", "agent"),
-            ("en", "Relay, that was it, tell OpenCode to commit.", "agent"),
-            ("fr", "Faites suivre à OpenCode.", "agent"),
-            ("fr", "transfere ca a OpenCode", "agent"),
-            ("fr", "Tu l’as transfere a OpenCode ?", None),
-            ("fr", "Le relais tu l’as branché où ?", None),
-            ("en", "Relay, don't pass it on.", "relay"),
-            ("en", "Don't forward it, just tell me.", "relay"),
-            ("fr", "Relais, ne dis-lui rien.", "relay"),
-            ("en", "Relay, did you tell him?", "relay"),
-            ("en", "I'll tell them tomorrow.", None),
-            ("en", "Relay, let OpenCode finish.", "relay"),
-            ("en", "Relay, let OpenCode know I'm back.", "agent"),
-            ("fr", "Relais, fais-lui suivre.", "agent"),
-            ("fr", "Non, OpenCode, arrête la tâche.", "agent"),
+            ("en", "Is OpenCode still working?", None),
+            ("en", "Write a script that doesn't send email.", None),
+            # other languages: only "OpenCode," at the start
             ("es", "OpenCode, mira esto.", "agent"),
             ("es", "Mira esto, OpenCode.", None),
         ]
         for lang, text, who in cases:
             with self.subTest(text=text):
                 self.assertEqual(address.addressee(text, lang), who)
+
+    def test_which_stops_are_corrections(self):
+        for text, fix in [
+            ("OpenCode, arrête de toucher au CSS.", True), ("OpenCode, stop touching the CSS.", True),
+            ("OpenCode, arrête, et regarde le footer.", True), ("OpenCode, arrête ce que tu fais.", False),
+            ("OpenCode, stop everything.", False), ("OpenCode, arrête de travailler.", False),
+            ("OpenCode, stop, right now.", False), ("OpenCode, arrête.", False),
+        ]:
+            with self.subTest(text=text):
+                self.assertIs(address.correction(text), fix)
 
     def test_what_asks_for_nothing(self):
         for text, working, lang, expect in [
@@ -345,6 +382,24 @@ class Routing(unittest.TestCase):
                 await room.submit({"fr": "OpenCode, arrête ce que tu fais.", "en": "OpenCode, stop what you're doing."}[sl.lang()], {})
                 await settle()
             self.assertIsNotNone(room.confirm, "a named stop asks to confirm")
+
+        self.both(scenario)
+
+    def test_a_named_cancel_after_an_opening_word_cancels(self):
+        # "Non, OpenCode, arrête la tâche": the stop words are read without the name and the "non" before it
+        async def scenario(room, p):
+            heard = []
+
+            def action(text):
+                heard.append(text)
+                return "cancel" if text in ("arrête la tâche.", "stop the task.") else "ask"
+
+            said = {"fr": "Non, OpenCode, arrête la tâche.", "en": "No, OpenCode, stop the task."}[sl.lang()]
+            with mock.patch.object(conduct, "action", action):
+                await room.submit(said, {})
+                await settle()
+            self.assertEqual(heard, [said.split(", ", 2)[2]])
+            self.assertGreaterEqual(room.ag.stopped, 1)
 
         self.both(scenario)
 
