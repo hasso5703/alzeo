@@ -2,12 +2,10 @@ from literal import clip as clip
 import speechlang as sl
 
 """Volatile single-session evidence. Search public turns, never prompts or private reasoning."""
-import asyncio as a, sqlite3, re
+import sqlite3, re
 from dataclasses import dataclass
 from pathlib import Path
 from collections import deque
-import numpy as np
-from embedding import embed
 
 FRENCH = {
     "user": "demande",
@@ -132,13 +130,8 @@ class Memory:
         self.latest = deque(maxlen=2)
         self.recent = deque(maxlen=7)
         self.oral = deque(maxlen=4)
-        self.ids = deque(maxlen=16384)
-        self.vectors = deque(maxlen=16384)
-        self.todo = a.Queue(maxsize=2048)
-        self.working = None
         self.closed = False
         self.compactions = 0
-        self.lag = False
 
     def add(self, role, text):
         if self.closed or not text:
@@ -169,34 +162,11 @@ class Memory:
             self.db.execute("delete from entries where rowid between ? and ?", (lo, hi))
             for i in range(lo, hi + 1):
                 self.replies.pop(i, None)
-        if role != "event" and not self.todo.full():
-            self.todo.put_nowait((self.last, "passage: " + clip(text, 400)))
-            if self.working is None or self.working.done():
-                self.working = a.create_task(self._loop())
         return self.last
-
-    async def _loop(self):
-        while not self.closed and not self.todo.empty():
-            rows = [self.todo.get_nowait() for _ in range(min(6, self.todo.qsize()))]
-            try:
-                vectors = await embed([r[1] for r in rows])
-                for (id, _), v in zip(rows, vectors):
-                    self.ids.append(id)
-                    self.vectors.append(v)
-            except Exception:
-                self.lag = True
-            finally:
-                for _ in rows:
-                    self.todo.task_done()
 
     async def close(self):
         self.closed = True
-        if self.working:
-            self.working.cancel()
-            await a.gather(self.working, return_exceptions=True)
         self.db.close()
-        self.ids.clear()
-        self.vectors.clear()
         self.oral.clear()
         self.recent.clear()
 
@@ -232,15 +202,6 @@ class Memory:
                     (expr,),
                 ):
                     boost(idx, 0.34)
-        try:
-            q = (await embed(["query: " + text[:420]]))[0]
-            if self.ids:
-                v = np.asarray(self.vectors, dtype="f") @ q
-                for i, idx in enumerate(np.argsort(-v)[:14]):
-                    if v[idx] > 0.66:
-                        boost(self.ids[int(idx)], 0.92 / (2 + i))
-        except Exception:
-            self.lag = True
         for i in [*ranked]:
             row = self.entry(i)
             if row:

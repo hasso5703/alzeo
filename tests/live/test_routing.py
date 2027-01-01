@@ -105,8 +105,8 @@ class Prompt(unittest.TestCase):
             for state, text, letter in rows:
                 with self.subTest(lang=lang, text=text):
                     self.assertIn(letter, router.LETTERS)
-                    self.assertRegex(state, r"^(?:idle|working on .+?)(?:; (?:you just asked|finished before|stopped "
-                                            r"before): .+)*$")
+                    self.assertRegex(state, r"^(?:idle|working on .+?)(?:; (?:you just asked|the agent just asked|finished before|stopped before|"
+                                            r"last exchange): .+)*$")
 
     def test_the_state_line_and_the_sentence_are_data(self):
         # what the person said is quoted: a line break or a quote in it cannot forge an example, a state or a label
@@ -140,12 +140,21 @@ class StateLine(unittest.TestCase):
     def test_the_question_just_asked_comes_right_after(self):
         # a bare yes answers the question Live just asked: the state line says it, its end kept when it is long
         self.assertEqual(
-            router.state_line("", ["Lis le fichier."], asked="Tu veux la suite ?"),
+            router.state_line("", ["Lis le fichier."], asked="Tu veux la suite ?", asked_by="voice"),
             'idle; you just asked: "Tu veux la suite ?"; finished before: "Lis le fichier."',
+        )
+        # the agent's question is the agent's: a yes to it goes to the agent
+        self.assertEqual(
+            router.state_line("", asked="Je les supprime ?"), 'idle; the agent just asked: "Je les supprime ?"',
+        )
+        # the last exchange, for a follow-up ("et à part ça ?")
+        self.assertEqual(
+            router.state_line("", last=("Tu sais faire quoi ?", "Je lis et j’écris des fichiers.")),
+            'idle; last exchange: the person said "Tu sais faire quoi ?", you answered "Je lis et j’écris des fichiers."',
         )
         self.assertEqual(
             router.state_line("Crée la page.", asked="z" * 300 + " ?"),
-            'working on "Crée la page."; you just asked: ' + json.dumps(("z" * 300 + " ?")[-160:]),
+            'working on "Crée la page."; the agent just asked: ' + json.dumps(("z" * 300 + " ?")[-160:]),
         )
         self.assertEqual(router.state_line("Crée la page.", asked=""), 'working on "Crée la page."')
 
@@ -166,11 +175,12 @@ class Decide(unittest.TestCase):
                 self.assertEqual(router.decide("WORK", p, working), "WORK")
                 self.assertEqual(router.decide("ADD", p, working), "ADD" if working else "WORK")
 
-    def test_a_doubtful_fragment_or_noise_waits_for_the_rest(self):
-        for label in ("UNFINISHED", "NOTHING"):
-            for p in (0.0, 0.3, 0.54):
-                for working in (False, True):
-                    self.assertEqual(router.decide(label, p, working), "UNFINISHED")
+    def test_a_doubtful_fragment_waits_for_the_rest_and_nothing_is_never_joined(self):
+        # what was said to someone else must never be joined to the next sentence sent to the agent
+        for p in (0.0, 0.3, 0.54):
+            for working in (False, True):
+                self.assertEqual(router.decide("UNFINISHED", p, working), "UNFINISHED")
+                self.assertEqual(router.decide("NOTHING", p, working), "NOTHING")
 
     def test_a_doubtful_stop(self):
         for working in (False, True):
@@ -186,11 +196,11 @@ class Decide(unittest.TestCase):
                     self.assertEqual(router.decide(label, p, working), "TALK")
 
     def test_a_doubtful_conversation_goes_to_work(self):
+        # unsure between conversation and work: work (a request answered by the voice instead would be lost)
         for working in (False, True):
-            self.assertEqual(router.decide("TALK", 0.54, working), "TALK")
-            self.assertEqual(router.decide("TALK", 0.45, working), "TALK")
-            self.assertEqual(router.decide("TALK", 0.44, working), "ADD" if working else "WORK")
-            self.assertEqual(router.decide("TALK", 0.0, working), "ADD" if working else "WORK")
+            self.assertEqual(router.decide("TALK", 0.55, working), "TALK")
+            for p in (0.54, 0.45, 0.0):
+                self.assertEqual(router.decide("TALK", p, working), "ADD" if working else "WORK")
 
     def test_a_doubtful_read_only_label_still_only_answers(self):
         for label in ("STATUS", "RECALL", "NOTIFY"):

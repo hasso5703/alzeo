@@ -158,8 +158,9 @@ class Recall(unittest.IsolatedAsyncioTestCase):
             reply.json.return_value = {"choices": [{"text": "Olive", "finish_reason": "stop"}]}
             client.post.return_value = mock.MagicMock()
             client.post.return_value.__aenter__.return_value = reply
-            self.assertEqual(await spoken.answer(client, "x" * 6400, "Color?"), "Olive")
-            self.assertIsNone(await spoken.answer(client, "x" * 6401, "Color?"))
+            # the facts and the state card before them (spoken.answer allows RECALL_CHARS + 3500)
+            self.assertEqual(await spoken.answer(client, "x" * 9900, "Color?"), "Olive")
+            self.assertIsNone(await spoken.answer(client, "x" * 9901, "Color?"))
             client.post.assert_called_once()
 
     async def test_first_recall_keeps_the_middle_of_a_linked_worker_summary(self):
@@ -232,40 +233,33 @@ class Recall(unittest.IsolatedAsyncioTestCase):
         self.assertIn("port 4532", data)
         self.assertIn("Check the shop", data)
 
-    async def test_recheck_expands_rows_even_when_same_number_of_hits(self):
+    async def test_recall_reads_the_session_log_first_with_no_search(self):
+        # the voice answers about the past from the whole session as it went, then what is true now: one call, no
+        # excerpts picked by a search (the log's beginning never changes, for the engine's prefix cache)
         mem = memory.Memory()
         self.addAsyncCleanup(mem.close)
-        mem.add("task", "Test the service")
-        mem.add("tool", "abcde " * 27 + "indigo" + " abcde" * 30)
-        mem.add("oral", "Previous question " + "x " * 125 + "Previous answer: teal")
-        job = types.SimpleNamespace(
-            running=False,
-            record=lambda: {"tool_counts": {"tools": {"shell": {"started": 3, "returned": 3}}}},
-        )
+        log = 'Session log, oldest first (what You said is yours: do not say it again):\nPerson: "Mets le ciel en indigo."\n\n'
         room = types.SimpleNamespace(
             mem=mem,
-            job=job,
+            job=None,
             want=True,
             pending=types.SimpleNamespace(qsize=lambda: 0),
             last_audio=None,
             recent_side=[],
             h=None,
+            log_block=lambda: log,
             state_card=lambda: "Working: no, nothing is running now.",
         )
+        searched = mock.AsyncMock(return_value=[])
         with (
             mock.patch.dict(sys.modules, {"spoken": spoken, "side": side}),
-            mock.patch.object(
-                spoken, "answer", side_effect=["UNKNOWN: no match", "indigo"]
-            ) as speak,
+            mock.patch.object(mem, "context", searched),
+            mock.patch.object(spoken, "answer", return_value="Indigo.") as speak,
         ):
-            self.assertEqual(await front.reply(room, "REMEMBER", "Previous color?"), "indigo")
-        first, second = [args.args[1] for args in speak.await_args_list]
-        for facts in (first, second):  # the state card comes first, then the excerpts
-            self.assertTrue(facts.startswith("Working: no, nothing is running now.\n"), facts[:80])
-        self.assertNotIn("indigo", first)
-        self.assertIn("indigo", second)
-        self.assertIn("Previous answer: teal", second)
-        self.assertIn("Previous question", second)
+            self.assertEqual(await front.reply(room, "REMEMBER", "C’était quelle couleur, le ciel ?"), "Indigo.")
+        (facts,) = [args.args[1] for args in speak.await_args_list]
+        self.assertTrue(facts.startswith(log + "Working: no, nothing is running now.\n"), facts[:120])
+        searched.assert_not_awaited()
 
 
 class WorkerPrompt(unittest.IsolatedAsyncioTestCase):

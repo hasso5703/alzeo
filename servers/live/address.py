@@ -62,6 +62,23 @@ def bare(text):
     return VOCATIVE.sub("", str(text)[:MOST], count=1) or str(text)
 
 
+# a stop said alone, in every language Live speaks: the safety net when the model cannot be asked
+STOP = {
+    "fr": {"stop", "arrete", "arrete tout", "stop arrete tout", "laisse tomber", "annule", "annule tout", "stop stop", "attends"},
+    "en": {"stop", "stop it", "stop everything", "wait", "cancel", "never mind", "drop it", "stop stop"},
+    "es": {"para", "basta", "dejalo", "cancela", "para ya", "para todo"},
+    "it": {"basta", "fermati", "stop", "lascia perdere", "annulla"},
+    "pt": {"para", "chega", "deixa pra la", "cancela", "para tudo"},
+    "hi": {"रुको", "बस", "रहने दो", "बंद करो"},
+}
+
+
+def stop_words(text, lang=None):
+    """A sentence that is only a stop ("Stop !", "Ok, arrête tout.", "Laisse tomber.")."""
+    words = [w for w in re.sub(r"[,?.!:\u0964]+", " ", flat(text)).split() if w not in ("ok", "okay", "non", "no", "bon", "alors")]
+    return unicodedata.normalize("NFC", " ".join(words)) in STOP.get(lang or sl.lang(), ())
+
+
 def backchannel(text, working, lang=None):
     """A sound that asks for nothing: a hesitation at any time, or "ouais", "ok", "merci" while OpenCode works and
     nothing waits for an answer. A one-word question ("Hein ?", "Ok ?") asks for something."""

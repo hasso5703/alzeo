@@ -9,7 +9,7 @@ from voiceaudio import Listener, norm, on_audio
 from recognition import decode_asr, is_echo, unconfirmed_noise
 from turnqueue import Turn, TurnQueue, settle
 from voiceagent import Agent, ms
-import asr, turn, cues, hints, synth, quick, spoken, quickmic
+import asr, turn, cues, synth, quick, spoken, quickmic
 import speechlang as sl
 import segments
 import warmup
@@ -105,7 +105,6 @@ async def preheat(agent, h):
         (81, warm_agent()),
         (82, warm_mic()),
         (82, cues.prepare(speak, h)),
-        (83, hints.ready()),
         (83, warm_side()),
     )
     # Only open the selected work directory after all synthetic checks.

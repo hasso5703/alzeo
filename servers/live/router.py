@@ -43,13 +43,15 @@ L  NOTIFY      Asks to be told when something happens or is finished.
 M  READ        Asks to hear an answer in full: read it all, read the rest, read the whole list aloud.
 
 Decision order, the first that matches wins:
-1. Cut off before its end: J. A backchannel, a filler, a noise, nonsense or talk to someone else: K.
-2. About stopping the talk, the work or both: H. But "stop doing X", which changes how the current task is done, is C.
-3. A stop that names something already finished, not the current task: A (the assistant says it was already done).
-   Only when the state line says "you just asked", a short yes or no answers that question: C while working, B when idle. Without it, a yes alone is K.
-4. Asks to be told later: L.
-5. Something to do on the computer: C while working on that task, B otherwise. When unsure between conversation and work, choose work.
-6. Otherwise: D for the current task, E for the past, A for conversation."""
+1. Cut off before its end: J.
+2. The state says "the agent just asked" and the sentence answers that question (yes, no, a choice): C while working, B when idle. The state says "you just asked" and the sentence answers your own question: A, or M when you offered to read the rest.
+3. A backchannel, a filler, a noise, nonsense or talk to someone else: K.
+4. About your voice: reply in text only from now on, even said as "stop talking, just write": F. Speak aloud again: G. Hear an answer in full: M.
+5. A stop that names something already finished, not the current task: A (you say it was already done).
+6. About stopping the work or the talk (stop, wait, drop it, cancel): H. But "stop doing X", which changes how the current task is done, is C.
+7. Asks to be told later: L.
+8. Something to do on the computer: C while working on that task, B otherwise, even when it also asks for silence. When unsure between conversation and work, choose work.
+9. Otherwise: D for the current task, E for the past, A for conversation. A short follow-up to the last exchange ("and apart from that?", "why?", "and then?", "which one?") is A, never J or K."""
 
 IDLE = "idle"
 
@@ -98,8 +100,14 @@ EXAMPLES = {
         ("working on « Prépare une affiche pour la fête des voisins »", "Qu’est-ce que tu viens de dire ?", "E"),
         ("working on « Prépare une affiche pour la fête des voisins »", "Tu connais un bon restaurant à Paris ?", "A"),
         ("working on « Prépare une affiche pour la fête des voisins »", "Chut, continue sans parler.", "F"),
-        ("working on « Prépare une affiche pour la fête des voisins »; you just asked: « Je mets le titre en bleu ? »", "Oui.", "C"),
-        ("idle; you just asked: « Tu veux que je fasse aussi une version imprimable ? »", "Oui, vas-y.", "B"),
+        ("working on « Prépare une affiche pour la fête des voisins »; the agent just asked: « Je mets le titre en bleu ? »", "Oui.", "C"),
+        ("idle; the agent just asked: « Tu veux que je fasse aussi une version imprimable ? »", "Oui, vas-y.", "B"),
+        ("idle; you just asked: « Tu veux la suite ? »", "Oui.", "M"),
+        ("idle; you just asked: « Tu préfères une ville au bord de la mer ? »", "Non, plutôt à la montagne.", "A"),
+        ("working on « Prépare une affiche pour la fête des voisins »", "Arrête de parler, écris-moi seulement.", "F"),
+        ("working on « Prépare une affiche pour la fête des voisins »", "Crée aussi un fichier notes.txt, mais sans le son.", "B"),
+        ("idle; last exchange: the person said « Qu’est-ce que tu peux faire ? », you answered « Je peux lire et écrire des fichiers et chercher sur le web. »", "Et à part ça ?", "A"),
+        ("idle; last exchange: the person said « Quelle ville me conseilles-tu ? », you answered « Lisbonne, au printemps. »", "Pourquoi ?", "A"),
         (IDLE, "Lis-moi toute la liste.", "M"),
         (IDLE, "Lis la suite à voix haute.", "M"),
     ],
@@ -130,7 +138,9 @@ EXAMPLES = {
         ("working on “Make a poster for the street party”", "And also the", "J"),
         ("working on “Make a poster for the street party”", "Yeah.", "K"),
         ("working on “Make a poster for the street party”", "What did you just say?", "E"),
-        ("working on “Make a poster for the street party”; you just asked: “Shall I make the title blue?”", "Yes.", "C"),
+        ("working on “Make a poster for the street party”; the agent just asked: “Shall I make the title blue?”", "Yes.", "C"),
+        ("idle; you just asked: “Do you want the rest?”", "Yes.", "M"),
+        ("idle; last exchange: the person said “What can you do?”, you answered “I can read and write files and search the web.”", "And apart from that?", "A"),
         (IDLE, "Read me the whole list.", "M"),
     ],
     "es": [
@@ -144,6 +154,9 @@ EXAMPLES = {
         ("working on «Prepara un cartel para la fiesta»", "Para, déjalo.", "H"),
         ("working on «Prepara un cartel para la fiesta»", "Avísame cuando esté listo.", "L"),
         ("working on «Prepara un cartel para la fiesta»", "¿Qué acabas de decir?", "E"),
+        ("working on «Prepara un cartel para la fiesta»", "Vale.", "K"),
+        (IDLE, "Contéstame solo por escrito.", "F"),
+        (IDLE, "Léeme toda la lista.", "M"),
     ],
     "it": [
         (IDLE, "Ciao, come va?", "A"),
@@ -156,6 +169,9 @@ EXAMPLES = {
         ("working on «Prepara un manifesto per la festa»", "Fermati, lascia perdere.", "H"),
         ("working on «Prepara un manifesto per la festa»", "Avvisami quando è pronto.", "L"),
         ("working on «Prepara un manifesto per la festa»", "Cosa hai appena detto?", "E"),
+        ("working on «Prepara un manifesto per la festa»", "Va bene.", "K"),
+        (IDLE, "Rispondimi solo per iscritto.", "F"),
+        (IDLE, "Leggimi tutta la lista.", "M"),
     ],
     "pt": [
         (IDLE, "Oi, tudo bem?", "A"),
@@ -168,6 +184,9 @@ EXAMPLES = {
         ("working on “Faz um cartaz para a festa”", "Para, deixa pra lá.", "H"),
         ("working on “Faz um cartaz para a festa”", "Me avisa quando estiver pronto.", "L"),
         ("working on “Faz um cartaz para a festa”", "O que você acabou de dizer?", "E"),
+        ("working on “Faz um cartaz para a festa”", "Beleza.", "K"),
+        (IDLE, "Me responde só por escrito.", "F"),
+        (IDLE, "Lê a lista toda pra mim.", "M"),
     ],
     "hi": [
         (IDLE, "नमस्ते, कैसे हो?", "A"),
@@ -180,6 +199,9 @@ EXAMPLES = {
         ("working on “त्योहार के लिए पोस्टर बनाओ”", "रुको, रहने दो।", "H"),
         ("working on “त्योहार के लिए पोस्टर बनाओ”", "तैयार होने पर मुझे बताना।", "L"),
         ("working on “त्योहार के लिए पोस्टर बनाओ”", "तुमने अभी क्या कहा?", "E"),
+        ("working on “त्योहार के लिए पोस्टर बनाओ”", "ठीक है।", "K"),
+        (IDLE, "अब से सिर्फ़ लिखकर जवाब दो।", "F"),
+        (IDLE, "पूरी सूची पढ़कर सुनाओ।", "M"),
     ],
 }
 
@@ -193,12 +215,15 @@ def prompt(lang, state, text):
     return RULES + "\n\nExamples\n" + "".join(line(s, t) + k + "\n" for s, t, k in shots) + line(state, text)
 
 
-def state_line(working, finished=(), stopped=(), asked=""):
+def state_line(working, finished=(), stopped=(), asked="", last=(), asked_by="agent"):
     """The assistant's state in one line, from the code's own record: what runs, what finished or stopped before, and
     the question it just asked, which a bare yes answers."""
     state = "working on " + json.dumps(working[:120], ensure_ascii=False) if working else IDLE
     if asked:
-        state += "; you just asked: " + json.dumps(asked[-160:], ensure_ascii=False)
+        state += ("; the agent just asked: " if asked_by == "agent" else "; you just asked: ") + json.dumps(asked[-160:], ensure_ascii=False)
+    if len(last) == 2:
+        state += ("; last exchange: the person said " + json.dumps(last[0][:120], ensure_ascii=False)
+                  + ", you answered " + json.dumps(last[1][:120], ensure_ascii=False))
     if finished:
         state += "; finished before: " + ", ".join(json.dumps(t[:80], ensure_ascii=False) for t in finished[-2:])
     if stopped:
@@ -218,21 +243,21 @@ async def route(h, text, state):
 
 def decide(label, p, working):
     """What the code does with a label and its probability. Work is never lost on doubt; a doubtful read-only label
-    still only answers; a doubtful fragment or noise waits for the rest, which sends nothing."""
+    still only answers; a doubtful fragment waits for the rest, which sends nothing; nothing is never joined."""
     if label is None:
         return "ADD" if working else "WORK"
     if label == "ADD" and not working:
         return "WORK"
-    if label in ("WORK", "ADD"):
+    if label in ("WORK", "ADD", "NOTHING"):
         return label
     if p >= 0.55:
         return label
-    if label in ("UNFINISHED", "NOTHING"):
+    if label == "UNFINISHED":
         return "UNFINISHED"
     if label == "STOP":
         return "STOP" if p >= 0.4 else "TALK"
     if label in ("MUTE", "UNMUTE", "READ"):
         return "TALK"
-    if label == "TALK" and p < 0.45:
+    if label == "TALK":
         return "ADD" if working else "WORK"
     return label

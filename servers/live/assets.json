@@ -92,22 +92,6 @@
       "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
       "size": 8679182,
       "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
-    },
-    {
-      "id": "Multilingual E5 small",
-      "license": "MIT",
-      "path": "e5/model_qint8_avx512_vnni.onnx",
-      "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx",
-      "size": 118346824,
-      "sha256": "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88"
-    },
-    {
-      "id": "Multilingual E5 small",
-      "license": "MIT",
-      "path": "e5/tokenizer.json",
-      "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json",
-      "size": 17082730,
-      "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
     }
   ],
   "build": [

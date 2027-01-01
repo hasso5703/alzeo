@@ -175,7 +175,7 @@ STUBS = {
     "literal": module("literal", literal=lambda text: text),
     "voiceagent": module("voiceagent", ms=lambda t: 0),
     "side": module("side", compose=compose, recall=recall, hint=no_hint),
-    "front": module("front", reply=no_reply),
+    "front": module("front", reply=no_reply, device=lambda: "Alzeo Live on this DGX Spark."),
     "quick": module("quick", decider=Decider()),
     "cues": module("cues", Cues=Cues, THINK_AFTER=1.08, may_announce=never),
 }
@@ -646,8 +646,8 @@ class ConductRoutingTest(unittest.TestCase):
                 else:
                     room.ag.stop.assert_not_awaited()
                     self.assertTrue(job.aborted)
-                    self.assertEqual(msg, "Annulé avant envoi")
-                    self.assertEqual(receipts(room, job.id)[-1], msg)
+                    self.assertEqual(msg, "D’accord, j’arrête.")  # what the person hears
+                    self.assertEqual(receipts(room, job.id)[-1], "Annulé avant envoi")  # what happened to the task
             finally:
                 release.set()
                 await asyncio.wait_for(task, 1)
@@ -686,8 +686,9 @@ class ConductRoutingTest(unittest.TestCase):
             said = [d["text"] for k, d in room.events if k == "part" and d["id"] == sid]
             self.assertEqual(said, ["D’accord, j’arrête."])  # no question
             self.assertEqual(room.ag.asked, [p["task"]])
-            # the router is told what was stopped
-            self.assertEqual(room.state_line(), "idle; stopped before: " + json.dumps(p["task"], ensure_ascii=False))
+            # the router is told what was stopped: the queued request and the running task, both
+            self.assertEqual(room.state_line(), "idle; stopped before: " + json.dumps(p["later"], ensure_ascii=False)
+                             + ", " + json.dumps(p["task"], ensure_ascii=False))
 
         self.both(scenario)
 

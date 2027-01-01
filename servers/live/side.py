@@ -3,7 +3,6 @@ from voiceagent import PROXY_SSL, key, BASE, MODEL
 import json
 import re
 import aiohttp
-from hints import hint as hint
 from quick import decider
 import spoken
 from literal import RECALL_CHARS, clip

@@ -19,7 +19,7 @@ with (
     import speechlang as sl
     from playback import Playback
 
-    for name in "asr turn cues hints synth quick spoken quickmic numpy".split():
+    for name in "asr turn cues synth quick spoken quickmic numpy".split():
         sys.modules[name] = NS()
     sys.modules.update(
         voiceaudio=NS(

@@ -1056,6 +1056,13 @@
     "it": "Uno strumento ha segnalato un errore.",
     "pt": "Uma ferramenta informou um erro."
   },
+  "Voici ma réponse.": {
+    "en": "Here’s my answer.",
+    "es": "Aquí está mi respuesta.",
+    "it": "Ecco la mia risposta.",
+    "pt": "Aqui está a minha resposta.",
+    "hi": "यह रहा मेरा जवाब।"
+  },
   "Voix momentanément indisponible. La réponse reste à l’écran.": {
     "en": "Audio is unavailable. You can still read the reply.",
     "es": "El audio no está disponible. Igual puedes leer la respuesta.",

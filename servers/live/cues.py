@@ -388,6 +388,8 @@ class Cues:
                     return
                 if name in ("lookup", "aside") and sid not in room.searching:
                     return
+                if name == "steer" and job.ack_allowed is False:
+                    return  # the task was asked to work without sound
                 if name != "steer" and not await may_announce(room, job, question):
                     return
             elif room.h is not None and not job.announced:
@@ -414,7 +416,7 @@ class Cues:
                 return
             if tool_id is not None and tool_id not in job.current:
                 return
-            if not room.pending.empty():
+            if not room.pending.empty() and not echo:
                 return
             if name == "compaction" and not job.compacting:
                 return
