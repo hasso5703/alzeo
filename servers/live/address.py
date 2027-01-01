@@ -44,9 +44,10 @@ FR = {
     # a past tense's auxiliary right before the verb ("tu l'as transfere a OpenCode ?": no accents, no request)
     "after": {"ai", "as", "a", "avons", "avez", "ont", "avais", "avait", "avions", "aviez", "avaient"},
     "clitic": {"l", "le", "la", "les", "lui", "leur", "y", "en", "me", "m", "te", "t", "nous", "vous"},
-    # "transmets-le-lui", "dis-lui": passing it on, to the one voice that can act on it
-    "send_it": r"\b(?:transmet\w*|renvoie\w*|transf[eè]re\w*|fais suivre)(?: le| la| les| ça| ca)? lui\b|\b(?:dis|rappelle|explique) lui\b"
-    r"|\bpr[eé]viens le\b",
+    # "transmets-le-lui", "dis-lui": passing it on, to the one voice that can act on it, as an imperative that opens
+    # its clause ("ne dis-lui rien" or "tu lui dis ?" are no such request)
+    "send_it": r"^(?:transmet\w*|renvoie\w*|renvoyez|transf[eè]re\w*|fais suivre|faites suivre)(?: le| la| les| ca)? lui\b"
+    r"|^(?:dis|dites|rappelle|rappelez|explique|expliquez) lui\b|^pr[eé]vien[sz]? le\b|^(?:fais|faites) lui suivre\b",
     "talk": r"\b(?:je|j) (?:te |vous )?(?:parl|m adress)\w* (?:a |au )?(?:toi )?,? ?(?:le )?{name}\b",
     "start": r"^" + LEAD + r"(?:toi )?{name}\b *(?:,|:|tu |toi |t |est ce que |peux tu |pourrais tu |dis moi |reponds )",
     # "le relais, ..." is the relay only when spoken to after it: "le relais, mets-le sur la broche" is about a part
@@ -64,13 +65,14 @@ EN = {
     ),
     "keep_it": (
         r"\bwithout (?:passing|forwarding|relaying) (?:it|this|that|anything)\b",
-        r"\b(?:don t|do not|dont|never) (?:pass|forward|relay) (?:it|this|that|anything)\b",
+        r"\b(?:don t|do not|dont|never) (?:pass|forward|relay|send) (?:it|this|that|anything)\b",
     ),
-    "send": r"\b(?:pass|send|forward|relay|transmit|tell|ask|remind|let)(?: it| this| that| them)?(?: on)? (?:to |on to )?{agent}\b",
+    "send": r"\b(?:pass|send|forward|relay|transmit|tell|ask|remind)(?: it| this| that| them)?(?: on)? (?:to |on to )?{agent}\b"
+    r"|\blet {agent} know\b",
     # "did you tell OpenCode", "have you sent it to OpenCode": a question about it
     "after": {"did", "do", "does", "have", "has", "had"},
     "clitic": {"you", "i", "we", "they", "he", "she", "it"},
-    "send_it": r"\b(?:pass|forward|relay) (?:it|this|that) on\b|\bforward (?:it|this|that)\b|\btell (?:him|it|them)\b",
+    "send_it": r"^(?:pass|forward|relay) (?:it|this|that) on\b|^forward (?:it|this|that)\b|^tell (?:him|it|them)\b",
     "talk": r"\b(?:i m|i am|im) (?:talking|speaking) to (?:you )?,? ?(?:the )?{name}\b",
     "start": r"^" + LEAD + r"{name}\b *(?:,|:|can you |could you |would you |will you |please |tell me |answer )",
     "start_the": r"^" + LEAD + r"the {name}\b *, *(?:you |can you |could you |will you |would you |tell me |answer )",
@@ -89,9 +91,13 @@ ACK = {
     "en": {"yeah", "yes", "yep", "yup", "ok", "okay", "right", "sure", "cool", "great", "i see", "got it", "thanks",
            "thank you", "ok ok", "oh ok", "ah ok", "alright", "all right"},
 }
-VOCATIVE = re.compile(r"^\s*(?:(?:alors|bon|bah|ben|ok|okay|et|mais|donc|eh|hé|hey|dis|euh|so|well|and|but|now|salut|bonjour"
-                      r"|bonsoir|coucou|hello|hi)[\s,]+)*(?:(?:toi|the)\s+)?(?:open\s?-?co(?:de?|rd)s?|relais?(?:\s+vocal)?"
+OPENERS = ("alors|bon|bah|ben|ok|okay|et|mais|donc|non|oui|eh|hé|he|hey|dis|euh|so|well|and|but|now|right|salut|bonjour|bonsoir"
+           "|coucou|hello|hi")
+VOCATIVE = re.compile(r"^\s*(?:(?:" + OPENERS + r")[\s,]+)*(?:(?:toi|the)\s+)?(?:open\s?-?co(?:de?|rd)s?|relais?(?:\s+vocal)?"
                       r"|(?:voice\s+)?relay)\s*[,:]\s*", re.I)
+# a stop that is a correction: "arrête de toucher au CSS", "stop touching the CSS", or a stop with a second instruction
+CORRECTION = re.compile(r"^(?:arr[eê]te[sz]?|stoppe[sz]?|stop)\s+(?:de\b|d\s|d['’])|^stop\s+\w+ing\b"
+                        r"|[,;]\s*\w+\s+\w+|\s(?:et|puis|ensuite|and|then)\s+\w+\s+\w+", re.I)
 
 
 def flat(text):
@@ -118,7 +124,12 @@ def asks_to_send(rules, text):
             clause.pop()
         if not (clause and clause[-1] in rules["after"]):
             return True
-    return bool(re.search(rules["send_it"], flat(text)))
+    clauses = [c.strip() for c in re.split(r"[,;:?.!]", flat(text))]
+    # past the clause's opening words and the name it starts by; "dis" stays, it is the verb of "dis-lui"
+    openers = "|".join(w for w in OPENERS.split("|") if w != "dis")
+    lead = re.compile(r"^(?:(?:" + openers + r"|toi|le|the|just|please|s il te plait) )*(?:" + rules["agent"] + r"|"
+                      + rules["relay"] + r")?\s*")
+    return any(re.search(rules["send_it"], lead.sub("", c, count=1)) for c in clauses if c)
 
 
 def addressee(text, lang=None):
@@ -129,8 +140,6 @@ def addressee(text, lang=None):
     s, agent = flat(text), rules["agent"]
     if any(re.search(p.format(agent=agent), s) for p in rules["keep"]):
         return "relay"
-    if asks_to_send(rules, text):
-        return "agent"
     named = {
         who
         for who in ("agent", "relay")
@@ -139,9 +148,17 @@ def addressee(text, lang=None):
     }
     if named == {"agent"}:
         return "agent"
-    if named == {"relay"} or (not named and any(re.search(p, s) for p in rules["keep_it"])):
+    # "don't pass it on", "ne le transmets pas": a negation wins over any request the same sentence seems to make
+    if any(re.search(p, s) for p in rules["keep_it"]):
         return "relay"
-    return None
+    if asks_to_send(rules, text):
+        return "agent"
+    return "relay" if named == {"relay"} else None
+
+
+def correction(text):
+    """A stop said to OpenCode that corrects the work rather than ends it."""
+    return bool(CORRECTION.search(bare(text).strip()))
 
 
 def bare(text):

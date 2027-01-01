@@ -60,7 +60,7 @@ on your tailnet, not on the internet ([Tailscale Serve](https://tailscale.com/kb
 and stay after a restart ([`tailscale serve --bg`](https://tailscale.com/kb/1242/tailscale-serve)).
 The button opens the new address with a one-time sign-in code, valid for
 10 minutes, which the page removes from the address and fills in: press
-**Enter the cockpit** once. That session ends when the one you started from ends.
+**Enter the cockpit** once. That session lasts no longer than the one you started from.
 
 - HTTPS certificates must be enabled on your tailnet. If they are not, the
   command prints a link to enable them, for a tailnet Owner, Admin or Network

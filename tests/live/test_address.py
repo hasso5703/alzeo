@@ -81,6 +81,15 @@ class Names(unittest.TestCase):
             ("fr", "transfere ca a OpenCode", "agent"),
             ("fr", "Tu l’as transfere a OpenCode ?", None),
             ("fr", "Le relais tu l’as branché où ?", None),
+            ("en", "Relay, don't pass it on.", "relay"),
+            ("en", "Don't forward it, just tell me.", "relay"),
+            ("fr", "Relais, ne dis-lui rien.", "relay"),
+            ("en", "Relay, did you tell him?", "relay"),
+            ("en", "I'll tell them tomorrow.", None),
+            ("en", "Relay, let OpenCode finish.", "relay"),
+            ("en", "Relay, let OpenCode know I'm back.", "agent"),
+            ("fr", "Relais, fais-lui suivre.", "agent"),
+            ("fr", "Non, OpenCode, arrête la tâche.", "agent"),
             ("es", "OpenCode, mira esto.", "agent"),
             ("es", "Mira esto, OpenCode.", None),
         ]
@@ -304,6 +313,8 @@ class Routing(unittest.TestCase):
                 await settle()
             self.assertEqual(seen, [ACK[sl.lang()]] * 2)
 
+        self.both(scenario)
+
     def test_a_question_mark_in_a_link_or_an_older_question_asks_nothing(self):
         async def scenario(room, p):
             router = mock.AsyncMock(side_effect=AssertionError("classified"))
@@ -324,16 +335,26 @@ class Routing(unittest.TestCase):
             async def router(h, text, obs, metric=None):
                 return "ARRET", ""
 
-            long = {"fr": "OpenCode, arrête de toucher au CSS, regarde le footer.",
-                    "en": "OpenCode, stop touching the CSS, look at the footer."}[sl.lang()]
+            long = {"fr": "OpenCode, arrête de toucher au CSS.", "en": "OpenCode, stop touching the CSS."}[sl.lang()]
             with mock.patch.object(conduct.side, "route", router):
                 await room.submit(long, {})
                 await settle()
                 self.assertEqual([text for text, _ in room.ag.steered], [long])
                 self.assertIsNone(room.confirm)
-                await room.submit({"fr": "OpenCode, arrête.", "en": "OpenCode, stop."}[sl.lang()], {})
+                # "stop what you're doing" ends the work: it asks to confirm, as unnamed
+                await room.submit({"fr": "OpenCode, arrête ce que tu fais.", "en": "OpenCode, stop what you're doing."}[sl.lang()], {})
                 await settle()
-            self.assertIsNotNone(room.confirm, "a short named stop asks to confirm")
+            self.assertIsNotNone(room.confirm, "a named stop asks to confirm")
+
+        self.both(scenario)
+
+    def test_a_sentence_named_for_opencode_survives_a_router_failure(self):
+        async def scenario(room, p):
+            router = mock.AsyncMock(side_effect=ValueError("voice mode"))
+            with mock.patch.object(conduct.side, "route", router):
+                await room.submit(AGENT[sl.lang()], {})
+                await settle()
+            self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()]])
 
         self.both(scenario)
 

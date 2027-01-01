@@ -25,6 +25,8 @@ document.getElementById('f').addEventListener('submit', async ev => {
                                         : key ? 'Wrong key.' : 'Wrong code: ' + once)
                   : 'Login failed (' + r.status + ').';
     if (r.status === 403){ if (key) k.setAttribute('aria-invalid', 'true'); if (code) c.setAttribute('aria-invalid', 'true'); }
+    // a link's code that failed: signing in another way may keep this browser 30 days again
+    const box = document.getElementById('r'); if (box) box.closest('label').hidden = false;
   } catch { e.textContent = 'Cockpit unreachable.'; }
 });
 // A word the page left for this one (base.js, noticeForLogin): a sign-out that did not run, or one with a part that
@@ -58,9 +60,7 @@ if (carried) {
     c.value = carried[1];
     keep(false);
     c.addEventListener('input', () => keep(c.value.trim() !== carried[1]));
-    document.getElementById('f').addEventListener('submit', () => setTimeout(() => {
-      if (document.getElementById('e').textContent && !/link/.test(document.getElementById('e').textContent)) keep(true);
-    }, 600));
+    document.getElementById('k').addEventListener('input', () => keep(true));
     document.getElementById('e').textContent = 'Sign-in code from the link: press Enter the cockpit.';
     document.querySelector('#f button[type=submit]').focus();
   };

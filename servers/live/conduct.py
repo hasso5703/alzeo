@@ -916,14 +916,19 @@ class Conduct:
                 )
                 # named, OpenCode gets it as said (side.route keeps a stop, a pause or a change of voice); said to the
                 # relay, it is answered and never passed on
-                kind, answer = await side.route(self.h, txt, obs, metric)
+                try:
+                    kind, answer = await side.route(self.h, txt, obs, metric)
+                except Exception:
+                    if to != "agent":
+                        raise
+                    kind, answer = "STEER", ""  # the router failed: a sentence named for OpenCode still reaches it
                 if to == "relay" and kind in ("STEER", "BOTH", "QUEUE", "CLARIFY"):
                     kind, answer = "QUESTION", tr(NOT_SENT)
                 if to == "agent" and (
                     kind not in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE")
-                    # a long sentence that starts by stopping something is a correction ("OpenCode, arrête de toucher au
-                    # CSS, regarde le footer"): OpenCode gets it; a short one ("OpenCode, arrête") asks to stop
-                    or (kind == "ARRET" and len(address.bare(txt).split()) > 3)
+                    # a stop that corrects the work ("OpenCode, arrête de toucher au CSS", or with a second
+                    # instruction) goes to OpenCode; "OpenCode, arrête ce que tu fais" still asks to stop
+                    or (kind == "ARRET" and address.correction(txt))
                 ):
                     kind, answer = "STEER", ""
                 if self.dead or cancel != self.cancel:

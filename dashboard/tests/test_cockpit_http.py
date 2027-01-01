@@ -416,6 +416,9 @@ class Login(Base):
         made = hdrs.get("Set-Cookie", "")
         self.assertNotIn("Max-Age", made, "a 12-hour session's code kept a browser signed in")
         self.assertEqual(made.split(";")[0].split("=", 1)[1].split(":")[:2], short.split("=", 1)[1].split(":")[:2])
+        # a session of its own: the very token that drew it made the two browsers one owner of Live
+        self.assertNotEqual(made.split(";")[0], short)
+        self.assertEqual(self.req("GET", "/api/state", cookie=made.split(";")[0])[0], 200)
         st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY, "remember": True})
         kept = hdrs.get("Set-Cookie", "").split(";")[0]
         st, hdrs, _ = self.req("POST", "/api/login", {"code": self.draw(kept), "remember": False})
@@ -436,6 +439,11 @@ class Login(Base):
         code = self.draw(kept)
         st, _, _ = self.req("POST", "/api/logout", {"csrf": self.csrf(kept)}, cookie=kept)
         self.assertEqual(st, 200)
+        self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
+
+    def test_a_sign_in_by_key_spends_the_code_left_in_its_field(self):
+        code = self.draw(self.login())
+        self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY, "code": code})[0], 200)
         self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
 
     def test_page_codes_never_push_out_a_terminal_code(self):

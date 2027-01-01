@@ -12152,11 +12152,13 @@ def through_loopback(key: str) -> bool:
     return is_loopback(key) or key.startswith("via ")
 
 
-def make_token(kind: str, born: int | None = None) -> str:
+def make_token(kind: str, born: int | None = None, own: bool = False) -> str:
     # a kept session (30 days) carries a nonce of its own: two sign-ins of the same second made the same token, and the
     # sign-out of one revoked the other (review of v1.64.3); the other kinds keep their form, and their sessions with it.
     # A session born of a code a page drew carries that page's birth (born): it ends when the session that drew it ends.
-    raw = f"{kind}:{int(time.time() if born is None else born)}" + (f":{secrets.token_hex(8)}" if kind == "sesl" else "")
+    # (own: a session of its own even of 12 hours, with a nonce: born of a code, it was the very token that drew it,
+    # and the two browsers were one owner of Live: final review of v1.79.0)
+    raw = f"{kind}:{int(time.time() if born is None else born)}" + (f":{secrets.token_hex(8)}" if kind == "sesl" or own else "")
     sig = hmac.new(SESSION_SECRET, raw.encode(), hashlib.sha256).hexdigest()[:32]
     return f"{raw}:{sig}"
 
@@ -12397,8 +12399,9 @@ def drop_codes() -> bool:
 def check_token(tok: str, kind: str, max_age: int = 12 * 3600) -> bool:
     try:
         parts = tok.split(":")
-        if parts[0] == "sesl":
-            k, ts, nonce, sig = parts            # kind, time, nonce, signature: a kept session has its nonce
+        if parts[0] == "sesl" or len(parts) == 4:
+            k, ts, nonce, sig = parts            # kind, time, nonce, signature: a kept session has its nonce, and a
+            #                                      12-hour one born of a code has its own
             raw = f"{k}:{ts}:{nonce}"
         else:
             k, ts, sig = parts
@@ -12983,7 +12986,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     LOGIN_FAILS[who].remove(now)
                 except (KeyError, ValueError):
                     pass
-            tok = make_token("sesl" if remember else "sess", born)
+            tok = make_token("sesl" if remember else "sess", born, own=born is not None)
+            if by_key and code:
+                spend_code(code)      # a link's code left in its field, signed in by key: spent, not left valid
             body = json.dumps({"ok": True}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

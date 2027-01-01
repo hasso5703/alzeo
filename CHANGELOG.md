@@ -27,9 +27,10 @@ line, and every command fits its box. See [Connecting from another device](docs/
 The new address asks you to sign in again, as cookies belong to one address.
 The HTTPS and localhost links now carry a one-time sign-in code, valid for
 10 minutes: the new page removes it from the address and fills it in, and one
-press of **Enter the cockpit** signs you in. That session ends when the one you
-drew the code from ends (a 12-hour session stays a 12-hour one). A browser
-already signed in there spends the code unused. For NVIDIA Sync and a tunnel,
+press of **Enter the cockpit** signs you in. That session lasts no longer than
+the one you drew the code from (a 12-hour session stays a 12-hour one), and a
+code drawn before a sign-out signs nothing in. A browser already signed in
+there spends the code unused. For NVIDIA Sync and a tunnel,
 Live shows a code to type. Codes drawn this way never push out one drawn in a
 terminal. Live also
 tells an unreadable Tailscale state from a stopped one, ignores Serve rules

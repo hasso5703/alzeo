@@ -564,7 +564,7 @@
       const s = active;
       if (!s?.ready || s.reviewOnly || s.closing || s.choosing) return;
       // never behind a window: Live's dialogs (History, settings, End) or the cockpit's own overlays
-      if (root.querySelector('dialog[open]') || document.querySelector('dialog[open], #scrim:not([hidden]), #viewer:not([hidden])'))
+      if (root.querySelector('dialog[open]') || document.querySelector('dialog[open], #scrim:not([hidden]), #viewer:not([hidden]), #menu:not([hidden])'))
         return;
       const at = root.activeElement || document.activeElement;
       if (at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
@@ -1231,7 +1231,8 @@
     $('#end-detached').onclick = () => requestEnd(null, run?.session);
     // A session this browser does not own (its tab lost, another device) can be ended here, after a second press: it
     // stops at once for the other browser too, OpenCode with it
-    let endOtherUntil = 0;
+    let endOtherUntil = 0,
+      endOtherSince = null; // the session the first press was about: a poll may bring a new one within the 10 s
     // said until the second press or its 10 s, status redraws included
     const endOtherAsk = () =>
       ui(
@@ -1242,6 +1243,7 @@
       const b = $('#end-other');
       if (performance.now() > endOtherUntil) {
         endOtherUntil = performance.now() + 10000;
+        endOtherSince = run?.since ?? null;
         b.textContent = ui('Oui, terminer l’autre session', 'Yes, end the other session');
         info.textContent = endOtherAsk();
         setTimeout(() => {
@@ -1253,7 +1255,7 @@
       b.disabled = true;
       try {
         // the session this page showed, and no other that started meanwhile
-        await request('end_other', { since: run?.since ?? null });
+        await request('end_other', { since: endOtherSince });
         info.textContent = ui('Session terminée. Tu peux démarrer.', 'Session ended. You can start.');
       } catch (e) {
         if (e?.message === 'working')
@@ -3158,6 +3160,11 @@
       else if (p.active && !detached) info.textContent = p.step || '';
       if (['finished', 'cancelled'].includes(p.stage) && !preparing) info.textContent = '';
       if (p.stage === 'failed' && !preparing) info.textContent = explain(p.reason);
+      if (p.stage === 'in_use' && performance.now() <= endOtherUntil && p.since !== endOtherSince) {
+        // another session now: the question was about the one before, asked again from the start
+        endOtherUntil = 0;
+        $('#end-other').textContent = ui('Terminer cette session', 'End that session');
+      }
       if (p.stage === 'in_use') info.textContent = performance.now() > endOtherUntil ? inUse(p) : endOtherAsk();
       if (p.stage === 'restored')
         info.textContent = ui('Configuration restaurée.', 'Previous setup restored.');
