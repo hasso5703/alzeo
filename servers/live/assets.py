@@ -240,6 +240,22 @@ def sweep(root: Path):
         item.unlink(missing_ok=True)
 
 
+def kept_copy(root: Path, spec: dict):
+    """The same file (same size and hash) in an older pack of this Live home, the newest first: an update that
+    changed other files takes it instead of downloading it again, so an offline box can still start. A link into the
+    speech lane is not taken here: the speech lane itself is asked first."""
+    try:
+        older = sorted((p for p in root.parent.glob("pack-*") if p != root and p.is_dir() and not p.is_symlink()),
+                       key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    for old in older:
+        candidate = old / spec["path"]
+        if not candidate.is_symlink() and verified(candidate, spec):
+            return candidate
+    return None
+
+
 def acquire(root: Path, spec: dict, speech: Path | None = None, fetch=download, seal=None):
     """Install exactly one object. Interrupted work cannot replace a known good file.
 
@@ -269,12 +285,25 @@ def acquire(root: Path, spec: dict, speech: Path | None = None, fetch=download, 
         record(spec, found)
         return "reused"
     record(spec, None)  # whatever sits at path now must never count as available
+    kept = None if src else kept_copy(root, spec)
     tmp = folder / ("." + secrets.token_hex(12) + ".part")
     packed = tmp.with_suffix(".gz")
     try:
         if src:
             tmp.symlink_to(src)
             good = found
+        elif kept is not None:
+            try:
+                os.link(kept, tmp)  # the same file: no copy, no space, no download
+            except OSError:
+                with kept.open("rb") as source, tmp.open("xb") as copy:
+                    while chunk := source.read(1 << 20):
+                        copy.write(chunk)
+            good = verified(tmp, spec)
+            if not good:
+                raise PreparationError(f"{spec['id']} changed while Live reused it. Retry installation.")
+            with tmp.open("rb") as handle:
+                os.fsync(handle.fileno())
         else:
             compressed = spec.get("compressed")
             wire = compressed or spec
@@ -298,7 +327,7 @@ def acquire(root: Path, spec: dict, speech: Path | None = None, fetch=download, 
         if not done:
             raise PreparationError(f"{spec['id']} changed during Live installation.")
         record(spec, done)
-        return "reused" if src else "downloaded"
+        return "reused" if src or kept is not None else "downloaded"
     finally:
         tmp.unlink(missing_ok=True)
         packed.unlink(missing_ok=True)

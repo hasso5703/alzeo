@@ -226,6 +226,34 @@ class Acquisition(Base):
         )
 
 
+class Update(Base):
+    def test_an_update_takes_the_same_file_from_the_older_pack(self):
+        # the pack's name changed with the model list: a file that did not change is linked, never downloaded again
+        old, new = self.tmp / "home" / "pack-0ld", self.tmp / "home" / "pack-n3w"
+        (old / "models").mkdir(parents=True)
+        (old / "models/a.bin").write_bytes(DATA)
+        no = writer(b"", True)
+        self.assertEqual(A.acquire(new, spec(), fetch=no), "reused")
+        self.assertEqual(no.calls, [])
+        self.assertEqual((new / "models/a.bin").read_bytes(), DATA)
+        self.assertEqual((new / "models/a.bin").stat().st_ino, (old / "models/a.bin").stat().st_ino)  # one file, two names
+        self.assertFalse((new / "models/a.bin").is_symlink())
+        self.assertEqual(A.acquire(new, spec(), fetch=no), "present")
+
+    def test_a_changed_or_linked_file_in_the_older_pack_is_not_taken(self):
+        old, new = self.tmp / "home" / "pack-0ld", self.tmp / "home" / "pack-n3w"
+        (old / "models").mkdir(parents=True)
+        (old / "models/a.bin").write_bytes(BAD)  # another content under the same name
+        fetch = writer(DATA)
+        self.assertEqual(A.acquire(new, spec(), fetch=fetch), "downloaded")
+        self.assertEqual(len(fetch.calls), 1)
+        (old / "models/a.bin").unlink()
+        (old / "models/a.bin").symlink_to(self.f)  # a link (into a speech lane) is asked through its own source
+        self.assertEqual(A.kept_copy(self.tmp / "home" / "pack-other", spec()), new / "models/a.bin")
+        (new / "models/a.bin").unlink()
+        self.assertIsNone(A.kept_copy(self.tmp / "home" / "pack-other", spec()))
+
+
 class Native(Base):
     def test_unpack(self):
         a = self.tmp / "a.tar.gz"

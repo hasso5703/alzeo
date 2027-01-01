@@ -24,7 +24,10 @@ def transcript(model, x, language, draft, block, peer=-1):
     out, _ = model(x, tag + draft, block, peer)
     if not foreign(out, sl.PROFILES[language].name):
         return out
-    # Qwen names the language it heard before the words, and on a short sound it can name the wrong one ("Oui." read
+    heard = out.split("<asr_text>", 1)[1].strip()
+    if len(heard.split()) > 2:
+        return tag + heard  # a whole sentence in another language is what the person said: kept, in this conversation
+    # Qwen names the language it heard before the words, and on a word or two it can name the wrong one ("Oui." read
     # as English "We.", a hum as Chinese): the draft of the recognizer of this conversation's language, of this very
     # sound, stands then. With no words in the draft, the reading stays in the other language: not confirmed.
     return tag + draft.strip() if norm(draft) else out

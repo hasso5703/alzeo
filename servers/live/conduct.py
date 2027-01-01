@@ -46,10 +46,11 @@ def speakable(txt):
     out = re.sub(r"`((?:~|/)[^`\n]*/)([^`/\n]+)`", r"\2", out)
     def last_name(m):
         core = m.group(0).rstrip(".,;:!?»)")
-        return core.rsplit("/", 1)[-1] + m.group(0)[len(core):]
+        return core.rstrip("/").rsplit("/", 1)[-1] + m.group(0)[len(core):]  # a folder ("/srv/data/reports/"): its name
 
     out = PATH.sub(last_name, out).replace("`", "")
     out = re.sub(r"(?:[\w.~-]+/)+([\w.-]+\.\w{1,6})\b", r"\1", out)  # "Alzeo Live/affiche.html": its file
+    out = re.sub(r"\b(?:[\w.~-]+/){2,}", lambda m: m.group(0).rstrip("/").rsplit("/", 1)[-1], out)  # "src/components/"
     if out == str(txt):
         return txt
     passage = getattr(txt, "passage", None)
@@ -246,7 +247,7 @@ class Conduct:
 
     def say_part(self, sid, seg, passage, job):
         """One sentence of the agent's message, aloud: a long message is read up to two sentences, then the screen keeps
-        the rest, unless the person asked to hear it all (decision: the assistant chooses what it reads and shows)."""
+        the rest, unless the person asked to hear it all: the assistant chooses what it reads and what it shows."""
         key = getattr(passage, "token", None) or id(passage)
         if getattr(self, "said_key", None) != key:
             self.said_key, self.said_n, self.said_cut = key, 0, False
@@ -1045,7 +1046,7 @@ class Conduct:
 
     async def read_all_of(self, sid, t):
         """"Read it all": the running answer is no longer cut after two sentences, or the last answer is read in full
-        (decision: the person chooses to hear everything)."""
+        (the person chooses to hear everything)."""
         self.read_all = True
         running = self.job and self.job.running and self.job.cancel == self.cancel
         await self.receipt(sid, tr("Répondu"))
@@ -1065,7 +1066,7 @@ class Conduct:
 
     async def hold(self, sid, txt, t):
         """An unfinished sentence waits for the rest: nothing is sent; the next sentence within a few seconds joins it
-        (decision: hesitations and fragments never go to the agent alone). When nothing follows, the model reads it
+        (hesitations and fragments never go to the agent alone). When nothing follows, the model reads it
         again knowing that the person stopped there: a request it first took for a fragment is not lost."""
         held = self.held = (txt, time.monotonic(), sid)
         await self.receipt(sid, tr("J’écoute la suite…"))
@@ -1095,7 +1096,7 @@ class Conduct:
 
     async def stop_all(self, sid, t):
         """Everything stops at once, without a question: the voice, the running work, what waits after it. What is
-        already done stays; asking again starts it again (decision: "stop", "arrête", "laisse tomber")."""
+        already done stays; asking again starts it again ("stop", "arrête", "laisse tomber")."""
         self.held = None
         self.stop_seq = sid  # every request for work made before this stop is void, even one still on its way
         await self.cut()  # what was about to be said goes too, not only what is playing

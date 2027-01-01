@@ -832,6 +832,14 @@ class ConductRoutingTest(unittest.TestCase):
 
 
 class Speakable(unittest.TestCase):
+    def test_a_folder_is_said_by_its_name(self):
+        for text, said in (("Saved in /srv/data/reports/.", "Saved in reports."),
+                           ("Look in src/components/ now.", "Look in components now."),
+                           ("Le fichier est dans /home/u/projet/notes.txt.", "Le fichier est dans notes.txt."),
+                           ("Il roule à 50 km/h.", "Il roule à 50 km/h.")):
+            with self.subTest(text=text):
+                self.assertEqual(str(conduct.speakable(text)), said)
+
     """What the voice says of a link or a path: the screen shows them, the voice never spells them."""
 
     def test_links_and_paths_are_never_spoken(self):

@@ -2988,8 +2988,8 @@
         );
       say(
         ui(
-          'OpenCode pourra utiliser ses outils habituels dans ton projet. Les autorisations se confirment à l’écran. Seul l’historique texte est conservé sur le Spark.',
-          'OpenCode can use its usual tools in your project. Approve permissions on screen. Only text history is kept on the Spark.',
+          'OpenCode pourra utiliser ses outils habituels dans ton projet. Les autorisations se confirment à l’écran. Seuls l’historique texte et les temps de chaque réponse, sans les mots, restent sur le Spark.',
+          'OpenCode can use its usual tools in your project. Approve permissions on screen. Only the text history and each answer’s timings, without words, stay on the Spark.',
         ),
         'soft',
       );

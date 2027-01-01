@@ -34,8 +34,8 @@ there spends the code unused. For NVIDIA Sync and a tunnel,
 Live shows a code to type. Codes drawn this way never push out one drawn in a
 terminal. Live also
 tells an unreadable Tailscale state from a stopped one, ignores Serve rules
-left under a former machine name, and says when any Serve rule makes the
-cockpit public.
+left under a former machine name, and says when Funnel makes the cockpit's
+Serve address public.
 
 ### One assistant that understands more of what you say
 
@@ -43,54 +43,72 @@ Live now speaks as one assistant, in the first person, whichever part of it
 answers. It explains how it works (a quick voice answers while an agent,
 OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
 
-- One classifier on the Nano reads each sentence with what Live is doing, in
-  every language Live speaks: a question it answers itself, a new task, an
-  addition to the running task, a status question, a stop, a sentence not
-  finished yet, or nothing to act on. It replaces three stacked ones.
+- **One relay reads the whole session.** Each sentence goes to one relay on
+  the Nano, which sees the session as it went (what you said, every answer,
+  its own and the agent's final answers without their code, the agent's steps
+  by kind and file, in order), then what is true now (the time, the running
+  task and its steps, what finished or stopped, the files of the session, what
+  it can and cannot do). It chooses what to do (answer, start a task, add to
+  the running one, stop, wait for the rest, let it pass, change the voice,
+  read in full, promise to tell you) and, when it answers, says its answer on
+  the same prompt. It replaces three stacked classifiers, the separate answer
+  prompts, and the search that picked excerpts for it with its embedding
+  model. The session always comes first in the same order, so the engine
+  reuses it from one turn to the next; a session longer than about 24,000
+  characters keeps its most recent part.
+- **Measured on real sentences.** On 119 sentences taken from real sessions
+  in six languages (hesitations, slang and recognition errors included), the
+  relay's instant read is right on 117 to 118, and all 119 when a read it is
+  unsure of (13 % of them) is read again after the model's own reasoning, in
+  1.4 s at the median. Its instructions say what it must know in 411 words; a
+  version that left facts out fell to 84 %.
+- **OpenCode thinks as long as the work needs** (high reasoning, it was low),
+  and its instructions keep only what it must know. While a model thinks in
+  silence, the page plays a soft tic-tac, never over speech and never with
+  text replies only.
 - **Stop means stop.** “Stop”, “arrête” or “never mind” while Live speaks or
   works stops everything at once, without a confirmation question: the voice,
   the running task and the tasks waiting after it. Live says so. What is
   already done stays, and asking again starts over. “Stop adding stars” still
-  changes the task instead.
+  changes the task instead, and a stop said right after an unfinished sentence
+  is never taken as its end.
 - **Hesitations are waited for.** A sentence cut by a pause (“So… I'd like
-  you to…”) is not sent: Live joins it to what you say next. A “hmm” or a
-  “yeah” alone gets no answer and starts nothing.
+  you to…”) is not sent: Live joins it to what you say next, also when it
+  starts with “OpenCode” or answers a question of the agent's. A “hmm” or a
+  “yeah” alone gets no answer and starts nothing; a question in slang or with
+  a nickname is answered.
 - **Acknowledgements that echo you.** A new task or an addition is
-  acknowledged once it is received, with an echo of how you ended (“…you
+  acknowledged once it is received, echoing how you ended when it can (“…you
   see?”: “Yes, I see, I'll take it into account.”), varied, in English,
-  French, Spanish, Italian, Portuguese and Hindi.
-- **It knows the whole session.** The quick voice answers from the session as
-  it went: what you said, every answer (its own, and the agent's final answers
-  without their code), the agent's steps by kind and file, in order, then what
-  is true now (the time, the running task and its steps, what finished or
-  stopped, the files of the session, what it can and cannot do). It no longer
-  repeats what it just said, follows “and apart from that?”, says when it does
-  not know how long something will take, and that a task already finished
-  cannot be stopped. The session always comes first, in the same order, so the
-  engine reuses it from one answer to the next. The search that picked
-  excerpts for it, and its embedding model, are gone.
+  French, Spanish, Italian, Portuguese and Hindi. An addition that asks for no
+  sound is not acknowledged aloud.
 - **Shorter spoken results.** A long result is read up to two sentences, and
-  the rest stays on screen. Links, file paths, hashes and identifiers are never
-  read out.
+  the rest stays on screen; “read it all” reads the latest one that was cut,
+  or the rest of the one being said. A link is said as “the link on screen”,
+  and a file or folder path by its last name.
 - A sentence that starts with “OpenCode” goes to OpenCode as said. One that
   starts with “Relay” (“Relais” in French) is answered without starting work.
 - OpenCode knows that the recent exchanges above a request are added by Live,
   not typed by you, and that it has seen them.
 - While you speak, your words appear in your own bubble and are replaced there
-  by the final recognition. A short word the final recognition reads in another
-  language (“Oui.” heard as English “We.”) keeps the draft of this
-  conversation's recognizer.
-- The voice's instructions are written once, in English, with examples in the
+  by the final recognition; a sentence that completes an unfinished one takes
+  its bubble, also in the saved history. A word or two the final recognition
+  reads in another language (“Oui.” heard as English “We.”) keeps the draft of
+  this conversation's recognizer; a whole sentence in another language is kept
+  as heard.
+- The instructions are written once, in English, with examples in the
   language you speak. Errors say what happened instead of asking you to
   rephrase. In the default folder, OpenCode knows its working folder, today's
   date and where Alzeo's code is.
 
 ### Updating
 
-At its first start after the update, Live prepares its models in a new folder:
-the memory search's model is no longer downloaded. With the speech lane (the
-default), Qwen3-ASR and Kokoro are reused from it and about 130 MB of speech
-models download; without the speech lane, about 2.9 GB.
+At its first start after the update, Live shows its setup once more: its model
+list changed (the memory search's model left it), so it prepares a new folder.
+The files that did not change are taken from the previous folder, or from the
+speech lane, and checked: nothing is downloaded, with or without the speech
+lane, and a box offline can still start Live. The previous folder stays, with
+the memory search's model in it.
 
 ### A dark Live screen
 
@@ -103,7 +121,7 @@ A finished step reads “done” or “failed”.
 During a conversation, **Mute mic** stops Live hearing you while it keeps
 talking. Select **Turn mic on**, or press **M** on a computer, to talk again.
 A sentence cut by the switch is dropped, never sent half said. The session
-stays open in between, and a reconnection keeps the mic off.
+stays open in between, and a reconnection of the same page keeps the mic off.
 
 ### End a session left in another tab
 

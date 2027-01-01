@@ -252,8 +252,12 @@ not load the old one. Deleting a conversation leaves files created by
 the agent in your project.
 
 The default location is `~/.local/share/qwen38-live`, including
-`history.sqlite3`. Live releases the speech workers after the session and
-any remaining work finish. Installed components stay on disk for reuse.
+`history.sqlite3`, and `timing.jsonl`: one line per answered turn with its
+timings (speech, silence, recognition, answer, first sound), without any
+words, kept to 2 MB and one older file. Live releases the speech workers after
+the session and any remaining work finish. Installed components stay on disk
+for reuse: after an update that changes the model list, the files that did not
+change are taken from the previous folder, not downloaded again.
 
 | Component | Role | License |
 |---|---|---|
@@ -264,7 +268,6 @@ any remaining work finish. Installed components stay on disk for reuse.
 | [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) | Speech synthesis | Apache-2.0 |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Detects speech | MIT |
 | [Smart Turn](https://huggingface.co/pipecat-ai/smart-turn-v3) | Helps distinguish a pause from a finished turn | BSD-2-Clause |
-| [Multilingual E5 small](https://huggingface.co/intfloat/multilingual-e5-small) | Finds relevant earlier turns | MIT |
 
 The native build uses TinyASR source (Apache-2.0), llama.cpp (MIT) and
 Rust (MIT or Apache-2.0). See the [asset manifest](../servers/live/assets.json),

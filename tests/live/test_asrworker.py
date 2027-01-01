@@ -68,6 +68,13 @@ class Verify(unittest.TestCase):
         qwen = Qwen("language French<asr_text>Oui.")
         self.assertEqual(final(transcript(qwen, "We.", "en"), "af_heart"), "We.")
 
+    def test_a_whole_sentence_in_another_language_is_kept(self):
+        # a bilingual person says a sentence in English in a French conversation: Qwen's reading is what was said,
+        # never this conversation's draft of it
+        qwen = Qwen("language English<asr_text>Can you make the title blue please?")
+        out = transcript(qwen, "Quand tu me que le titre bleu")
+        self.assertEqual(final(out), "Can you make the title blue please?")
+
 
 if __name__ == "__main__":
     unittest.main()
