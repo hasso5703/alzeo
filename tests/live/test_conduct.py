@@ -239,6 +239,9 @@ class Room(conduct.Conduct):
     async def say(self, kind, **data):
         self.events.append((kind, data))
 
+    def trace_row(self, **row):  # the test trace of live.Room: every routing test walks through its points
+        self.__dict__.setdefault("traced", []).append(row)
+
     async def cut(self, preserve=False):
         pass
 

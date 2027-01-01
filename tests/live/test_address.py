@@ -136,6 +136,9 @@ class Routing(unittest.TestCase):
             self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()]])
             self.assertEqual(receipts(room, sid)[-1], "Pris en charge")
             self.assertEqual(seen, [True])
+            # the test trace says how it went: named for the agent while it works, then read by the router
+            self.assertIn({"dir": "route", "id": sid, "front": None, "to": "agent", "busy": True}, room.traced)
+            self.assertIn({"dir": "side", "id": sid, "label": "QUESTION", "kind": "STEER", "to": "agent"}, room.traced)
             self.assertNotIn("Une réponse du relais.", spoken(room))
 
         self.both(scenario)
@@ -206,6 +209,8 @@ class Routing(unittest.TestCase):
                     await settle()
                 self.assertIn(said, spoken(room))
                 self.assertNotIn("Prise en charge…", receipts(room, sid))
+                front = [r for r in room.traced if r["dir"] == "front" and r["id"] == sid]
+                self.assertEqual([(r["letter"], r["p"]) for r in front], [(hint, 0.99)])   # the classifier, traced
             self.assertEqual(room.ag.asked, [])
 
         self.both_idle(scenario)

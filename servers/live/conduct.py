@@ -234,6 +234,8 @@ class Conduct:
 
     def queue_speech(self, sid, txt, t, tag="answer"):
         if self.talking(sid) and txt.strip():
+            if getattr(self, "trace_row", None):
+                self.trace_row(dir="queue", id=sid, tag=tag, text=str(txt)[:240])
             self.play.put_nowait((self.epoch, sid, txt, t, tag))
 
     def deliver_deferred(self, sid, t):
@@ -750,6 +752,8 @@ class Conduct:
             if self.dead:
                 return
             front_hint = front.destination(k, p)
+            if getattr(self, "trace_row", None):  # the classifier's letter, its confidence, and where it leads
+                self.trace_row(dir="front", id=sid, letter=k, p=round(float(p), 3) if p is not None else None, hint=front_hint)
             # A request to change speech is not a form answer. A purely
             # conversational reply in flight does not turn it into work.
             if front_hint in ("MUET", "VOIX", "PAUSE") and (
@@ -953,12 +957,13 @@ class Conduct:
                     if to != "agent":
                         raise
                     kind, answer = "STEER", ""  # the router failed: a sentence named for OpenCode still reaches it
+                label = kind
                 if to == "relay" and kind in ("STEER", "BOTH", "QUEUE", "CLARIFY"):
                     kind, answer = "QUESTION", tr(NOT_SENT)
-                if getattr(self, "trace_row", None):
-                    self.trace_row(dir="side", id=sid, kind=kind, to=to)
                 if to == "agent" and kind not in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE"):
                     kind, answer = "STEER", ""
+                if getattr(self, "trace_row", None):  # what the router read, and what Live does with it
+                    self.trace_row(dir="side", id=sid, label=label, kind=kind, to=to)
                 if self.dead or cancel != self.cancel:
                     return
                 self.searching.discard(sid)

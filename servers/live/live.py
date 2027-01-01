@@ -425,8 +425,10 @@ class Room(Conduct):
             await self.wait_to_speak()
             passage = getattr(txt, "passage", None)
             if epoch != self.epoch or not self.talking(sid) or (passage and passage.obsolete):
+                self.trace_row(dir="drop", id=sid, tag=tag, why="overtaken", text=str(txt)[:120])
                 continue
             if not self.fresh(tag, sid):
+                self.trace_row(dir="drop", id=sid, tag=tag, why="stale", text=str(txt)[:120])
                 await self.refresh_progress(tag, sid, t)
                 continue
             t0 = time.monotonic()
@@ -458,6 +460,8 @@ class Room(Conduct):
                 self.playback.sent(self.audio_serial, txt)
                 self.stamps[self.audio_serial] = self.lastspoken[-1][:260]
                 self.stamps.pop(self.audio_serial - 32, None)
+                self.trace_row(dir="speak", id=sid, tag=tag, serial=self.audio_serial, tts=ms(t0),
+                               text=self.lastspoken[-1][:240])
                 await self.say(
                     "sound",
                     id=sid,
