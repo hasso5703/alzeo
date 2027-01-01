@@ -207,20 +207,16 @@ class SocketTurns(unittest.IsolatedAsyncioTestCase):
         await wait_for(lambda: len(frames) == 2)
         self.assertEqual(frames, [b"\x01" * 1024, b"\x02" * 1024])
 
-    async def test_the_page_timing_lands_in_the_live_home_without_words(self):
-        import json
-        import os
-        import tempfile
-        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": home}):
-            self.room.turn_stats = {7: {"speech": 1200, "silence": 480}}
-            self.room.labels = {7: "Voix · réponse directe"}
-            self.socket.send("timing:7:1830:240")
-            log = Path(home) / "timing.jsonl"
-            await wait_for(log.exists)
-            row = json.loads(log.read_text().splitlines()[-1])
-            self.assertEqual((row["id"], row["delay_ms"], row["tts_ms"], row["speech"]), (7, 1830, 240, 1200))
-            self.assertEqual(row["receipt"], "Voix · réponse directe")
-            self.assertEqual(oct(log.stat().st_mode & 0o777), "0o600")
+    async def test_the_page_timing_reaches_the_room(self):
+        # the log itself is written by Conduct.note_timing (tests/live/test_address.py): here, the message routes to it
+        self.room.note_timing = mock.Mock()
+        self.socket.send("timing:7:1830:240")
+        await wait_for(lambda: self.room.note_timing.called)
+        self.room.note_timing.assert_called_once_with(7, 1830, 240)
+        self.socket.send("timing:7:not-a-number")      # anything else is ignored, the session goes on
+        self.socket.send("playing")
+        await wait_for(lambda: self.room.speaking)
+        self.assertFalse(self.worker.done())
 
     async def test_confirmation_and_audio_controls_during_slow_final(self):
         ready = asyncio.Event()

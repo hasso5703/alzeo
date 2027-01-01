@@ -445,11 +445,15 @@ class Conduct:
         home = os.environ.get("ALZEO_LIVE_HOME")
         if not home:
             return
+        try:
+            lang = sl.lang()
+        except Exception:  # a measure never ends a session
+            lang = None
         row = {"at": round(time.time(), 3), "id": sid, "delay_ms": delay_ms, "tts_ms": tts_ms,
-               "receipt": getattr(self, "labels", {}).get(sid), "busy": bool(self.busy), "lang": sl.lang(),
-               **getattr(self, "turn_stats", {}).get(sid, {})}
+               "receipt": getattr(self, "labels", {}).get(sid), "busy": bool(getattr(self, "busy", False)),
+               "lang": lang, **getattr(self, "turn_stats", {}).get(sid, {})}
         f = Path(home) / "timing.jsonl"
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(Exception):
             if f.exists() and f.stat().st_size > 2_000_000:
                 f.replace(f.with_suffix(".jsonl.1"))
             fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)

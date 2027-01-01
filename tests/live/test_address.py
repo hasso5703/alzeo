@@ -6,6 +6,7 @@ memory keeps what it said and what OpenCode received.
 """
 
 import asyncio
+from pathlib import Path
 import time
 import unittest
 from unittest import mock
@@ -492,6 +493,25 @@ class Routing(unittest.TestCase):
             self.assertIs(room.confirm, pending)
 
         self.both(scenario)
+
+
+class Timing(unittest.TestCase):
+    def test_an_answered_turn_is_logged_without_words(self):
+        import json
+        import os
+        import tempfile
+        room = base.Room()
+        room.turn_stats = {7: {"speech": 1200, "silence": 480}}
+        room.labels = {7: "Voix · réponse directe"}
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": home}):
+            room.note_timing(7, 1830, 240)
+            log = Path(home) / "timing.jsonl"
+            row = json.loads(log.read_text().splitlines()[-1])
+            self.assertEqual((row["id"], row["delay_ms"], row["tts_ms"], row["speech"]), (7, 1830, 240, 1200))
+            self.assertEqual(row["receipt"], "Voix · réponse directe")
+            self.assertEqual(oct(log.stat().st_mode & 0o777), "0o600")
+        with mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": "/nonexistent/live"}):
+            room.note_timing(8, 900, 100)    # an unwritable home never raises
 
 
 class Memory(unittest.TestCase):
