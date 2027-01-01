@@ -730,7 +730,8 @@
                 s.playing = true;
                 tell(s, 'playing');
               }
-              if (meta && meta.tag === 'answer' && s.timing?.id === meta.id && !s.timing.measured) {
+              // the first sound of the turn, an acknowledgement included: what the person waits for
+              if (meta && ['answer', 'ack', 'echo'].includes(meta.tag) && s.timing?.id === meta.id && !s.timing.measured) {
                 s.timing.measured = true;
                 const delay = performance.now() - s.timing.t;
                 $('#timing').textContent =
@@ -740,7 +741,7 @@
                   meta.tts +
                   ' ms';
                 // kept on the Spark with the turn's own measures, for the latency study (no words)
-                tell(s, `timing:${meta.id}:${Math.min(999999, Math.round(delay))}:${Math.min(999999, Math.round(meta.tts || 0))}`);
+                tell(s, `timing:${meta.id}:${Math.min(999999, Math.round(delay))}:${Math.min(999999, Math.round(meta.tts || 0))}:${meta.tag}`);
               }
               if (meta?.serial && meta.tag === 'answer') tell(s, 'began:' + meta.serial);
             } else n.startTimer = setTimeout(began, Math.max(14, (start - s.out.currentTime) * 1000));

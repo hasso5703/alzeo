@@ -1,5 +1,6 @@
 import speechlang as sl
 from speechlang import tr
+from acks import Acks
 import asyncio, time, random
 import json
 
@@ -156,6 +157,7 @@ class Cues:
         self.last = 0
         self.recent = []
         self.tasks = set()
+        self.acks = Acks()  # the echo of how the person ended, and what is really happening
 
     def prime(self, room, job):
         # Ask the very short question before the worker starts a long prefill.
@@ -414,15 +416,23 @@ class Cues:
                 return
             if time.monotonic() - self.last < cooldown:
                 return
-            candidates = [s for s in WORDS[GROUP[name]] if s in bank() and s not in self.recent]
-            if not candidates:
-                return
-            line = random.choice(candidates)
-            self.recent = (self.recent + [line])[-3:]
+            # a new task or an addition confirmed: the echo of how the person ended, then what is really happening
+            # ("…tu vois ?" -> "Oui, je vois, je le prends en compte."), synthesized on the spot; else a prepared phrase
+            line, tag = None, "ack"
+            if name in ("thinking", "steer"):
+                said = job.text if name == "thinking" else (question or "")
+                situation = "nouvelle" if name == "thinking" else "ajout"
+                line, tag = self.acks.phrase(said, situation), "echo"
+            if line is None:
+                candidates = [s for s in WORDS[GROUP[name]] if s in bank() and s not in self.recent]
+                if not candidates:
+                    return
+                line, tag = random.choice(candidates), "ack"
+                self.recent = (self.recent + [line])[-3:]
             self.last = time.monotonic()
             if name != "aside":
                 job.announced = True
-            room.queue_speech(sid, line, job.start, "ack")
+            room.queue_speech(sid, line, job.start, tag)
 
         task = asyncio.create_task(watch())
         self.tasks.add(task)

@@ -439,7 +439,7 @@ class Conduct:
         self.reference_questions = (self.reference_questions + [clip(safe(txt), 380)])[-3:]
         self.recent_side = (self.recent_side + [pair])[-3:]
 
-    def note_timing(self, sid, delay_ms, tts_ms):
+    def note_timing(self, sid, delay_ms, tts_ms, tag=None):
         """One line per answered turn in the Live home's timing.jsonl: end of speech to first sound as the page heard
         it, the synthesis, the turn's own measures, its last receipt, and whether OpenCode was working. No words."""
         home = os.environ.get("ALZEO_LIVE_HOME")
@@ -449,7 +449,8 @@ class Conduct:
             lang = sl.lang()
         except Exception:  # a measure never ends a session
             lang = None
-        row = {"at": round(time.time(), 3), "id": sid, "delay_ms": delay_ms, "tts_ms": tts_ms,
+        sid, delay_ms, tts_ms = int(sid), int(delay_ms), int(tts_ms)
+        row = {"at": round(time.time(), 3), "id": sid, "delay_ms": delay_ms, "tts_ms": tts_ms, "tag": tag,
                "receipt": getattr(self, "labels", {}).get(sid), "busy": bool(getattr(self, "busy", False)),
                "lang": lang, **getattr(self, "turn_stats", {}).get(sid, {})}
         f = Path(home) / "timing.jsonl"
@@ -832,6 +833,9 @@ class Conduct:
             return
         elif to == "relay" and front_hint not in ("CHAT", "REMEMBER", "STATUS", "DEVICE", "AUDIO"):
             front_hint = "CHAT"
+        trace = getattr(self, "trace_row", None)
+        if trace:
+            trace(dir="route", id=sid, front=front_hint, to=to, busy=working)
         if front_hint and not self.form:
             kind = front_hint
             if kind == "ASIDE":
@@ -951,12 +955,9 @@ class Conduct:
                     kind, answer = "STEER", ""  # the router failed: a sentence named for OpenCode still reaches it
                 if to == "relay" and kind in ("STEER", "BOTH", "QUEUE", "CLARIFY"):
                     kind, answer = "QUESTION", tr(NOT_SENT)
-                if to == "agent" and (
-                    kind not in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE")
-                    # a stop that corrects the work ("OpenCode, arrête de toucher au CSS", or with a second
-                    # instruction) goes to OpenCode; "OpenCode, arrête ce que tu fais" still asks to stop
-                    or (kind == "ARRET" and address.correction(txt))
-                ):
+                if getattr(self, "trace_row", None):
+                    self.trace_row(dir="side", id=sid, kind=kind, to=to)
+                if to == "agent" and kind not in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE"):
                     kind, answer = "STEER", ""
                 if self.dead or cancel != self.cancel:
                     return

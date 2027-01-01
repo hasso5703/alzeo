@@ -1,5 +1,5 @@
 from pathlib import Path
-import asyncio as a, sys, os, time, io, wave, re, signal, contextlib, logging
+import asyncio as a, sys, os, time, io, wave, re, signal, contextlib, logging, json
 from aiohttp import web, WSMsgType, ClientSession
 import numpy as np
 
@@ -119,6 +119,12 @@ async def preheat(agent, h):
     print("warm ready", ms(t), flush=True)
 
 
+# what the test trace keeps of an event: never audio, a key or a file's content
+TRACED = {"id", "text", "draft", "role", "tag", "serial", "tts", "total", "listening", "stats", "piece", "running",
+          "queued", "voice", "value", "name", "label", "ref", "ok", "code", "state", "busy", "unconfirmed", "play",
+          "during", "dropped", "metrics", "left", "reason"}
+
+
 class Room(Conduct):
     split = staticmethod(split)
 
@@ -156,7 +162,23 @@ class Room(Conduct):
         self.finals = TurnQueue(self.settle_turn, self.audio_allowed, changed=self.sync_recognizing)
         self.echo_frames = 0
 
+    def trace_row(self, **row):
+        """The test trace, while the Live home holds trace.on: every event with its time, to see what happens when."""
+        home = getattr(self, "trace_home", False)
+        if home is False:
+            home = self.trace_home = Path(os.environ["ALZEO_LIVE_HOME"]) if os.environ.get("ALZEO_LIVE_HOME") else None
+        if home is None or not (home / "trace.on").exists():
+            return
+        with contextlib.suppress(Exception):
+            path = home / "trace.jsonl"
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as out:
+                out.write(json.dumps({"t": round(time.time(), 3), **row}, ensure_ascii=False, default=str) + "\n")
+                if out.tell() > 32 << 20:
+                    os.replace(path, home / "trace.jsonl.1")
+
     async def say(self, k, **data):
+        self.trace_row(dir="out", k=k, **{x: (v[:240] if isinstance(v, str) else v) for x, v in data.items() if x in TRACED})
         if not self.dead:
             with contextlib.suppress(ConnectionError):
                 # A late result for a cough must not clear the following
@@ -210,6 +232,7 @@ class Room(Conduct):
         await self.say("cut")
 
     async def mic(self, k, **data):
+        self.trace_row(dir="mic", k=k, **{x: (v[:240] if isinstance(v, str) else v) for x, v in data.items() if x in TRACED})
         # When a user speaks, reserve the GPU for the final recognition.
         # If it was just a noise, resume from the very same audio segment.
         if k == "speech":
@@ -473,6 +496,7 @@ class Room(Conduct):
                     if not self.mic_off:
                         await self.listener.frame(m.data, playing)
                 elif m.type == WSMsgType.TEXT:
+                    self.trace_row(dir="in", m=m.data[:80])
                     if self.ag.approvals.choose(m.data):
                         continue
                     if m.data == "playing":
@@ -500,8 +524,9 @@ class Room(Conduct):
                         message = await self.cancel_job(self.seq, time.monotonic())
                         await self.say("ended", text=message)
                         break
-                    elif re.fullmatch(r"timing:[0-9]{1,10}:[0-9]{1,6}:[0-9]{1,6}", m.data):
-                        self.note_timing(*map(int, m.data.split(":")[1:]))
+                    elif re.fullmatch(r"timing:[0-9]{1,10}:[0-9]{1,6}:[0-9]{1,6}(?::[a-z]{1,12})?", m.data):
+                        parts = m.data.split(":")[1:]
+                        self.note_timing(int(parts[0]), int(parts[1]), int(parts[2]), parts[3] if len(parts) > 3 else None)
                     elif m.data in ("mic:off", "mic:on"):
                         self.mic_off = m.data == "mic:off"
                         if self.mic_off and self.listener.active:

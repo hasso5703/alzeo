@@ -212,10 +212,42 @@ class SocketTurns(unittest.IsolatedAsyncioTestCase):
         self.room.note_timing = mock.Mock()
         self.socket.send("timing:7:1830:240")
         await wait_for(lambda: self.room.note_timing.called)
-        self.room.note_timing.assert_called_once_with(7, 1830, 240)
+        self.room.note_timing.assert_called_once_with(7, 1830, 240, None)
+        self.socket.send("timing:8:420:150:echo")      # the page names what sounded first
+        await wait_for(lambda: self.room.note_timing.call_count == 2)
+        self.room.note_timing.assert_called_with(8, 420, 150, "echo")
         self.socket.send("timing:7:not-a-number")      # anything else is ignored, the session goes on
         self.socket.send("playing")
         await wait_for(lambda: self.room.speaking)
+        self.assertFalse(self.worker.done())
+
+    async def test_the_test_trace_keeps_the_events_only_while_asked(self):
+        import json, os, stat, tempfile
+
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": home}):
+            self.room.trace_home = False
+            trace = Path(home) / "trace.jsonl"
+            self.socket.send("playing")
+            await wait_for(lambda: self.room.speaking)
+            self.assertFalse(trace.exists())                  # no trace.on: nothing written
+            (Path(home) / "trace.on").touch()
+            self.room.note_timing = mock.Mock()   # the real one is Conduct's (tests/live/test_address.py)
+            self.socket.send("timing:9:400:120:echo")
+            await wait_for(lambda: self.room.note_timing.called)
+            await self.room.say("sound", id=9, tag="echo", tts=120, total=400, audio=b"\x00" * 64)
+            await self.room.mic("partial", text="Crée un fichier", pcm=b"\x01" * 64)
+            rows = [json.loads(line) for line in trace.read_text().splitlines()]
+            self.assertEqual([(r["dir"], r.get("k"), r.get("m")) for r in rows][-4:],
+                             [("in", None, "timing:9:400:120:echo"), ("out", "sound", None), ("mic", "partial", None),
+                              ("out", "partial", None)])
+            self.assertEqual(rows[-3]["tag"], "echo")
+            self.assertEqual(rows[-2]["text"], "Crée un fichier")
+            self.assertFalse(any("audio" in r or "pcm" in r for r in rows))   # never the sound itself
+            self.assertEqual(stat.S_IMODE(trace.stat().st_mode), 0o600)
+            (Path(home) / "trace.on").unlink()
+            before = trace.read_text()
+            await self.room.say("sound", id=10, tag="answer")
+            self.assertEqual(trace.read_text(), before)      # turned off mid-session: nothing more
         self.assertFalse(self.worker.done())
 
     async def test_confirmation_and_audio_controls_during_slow_final(self):

@@ -20,6 +20,7 @@ SPEECH = types.ModuleType("speechlang")
 SPEECH.current = "ff_siwis"
 SPEECH.voice = lambda: SPEECH.current
 SPEECH.tr = lambda text: "tr:" + text
+SPEECH.lang = lambda: "fr" if SPEECH.current == "ff_siwis" else "en"
 
 with (
     mock.patch.object(sys, "path", [str(ROOT), *sys.path]),
@@ -592,8 +593,9 @@ class AnnouncementTest(CueTest):
         self.start_pulse(room)
         await self.clock.advance(1)
         ((sid, text, tag),) = self.heard(room)
-        self.assertIn(text, cues.WORDS["thinking"])
-        self.assertEqual((sid, tag), (1, "ack"))
+        # a new task confirmed: an echo and what is really happening, synthesized on the spot (acks.py)
+        self.assertEqual((sid, tag), (1, "echo"))
+        self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], cues.Acks.__module__ and __import__("acks").ACTIONS["fr"]["nouvelle"])
         self.assertTrue(job.announced)
         await self.clock.advance(5)
         self.assertEqual(self.heard(room), [])
@@ -694,9 +696,10 @@ class AnnouncementTest(CueTest):
         room.seq = 2
         self.new_cue().schedule(room, job, "steer", 0.15, "Mets plutôt du bleu.")
         await self.clock.advance(1)
-        ((sid, text, _),) = self.heard(room)
-        self.assertEqual(sid, 2)
-        self.assertIn(text, cues.WORDS["steer"])
+        ((sid, text, tag),) = self.heard(room)
+        self.assertEqual((sid, tag), (2, "echo"))
+        # a sentence for the running work, addition or correction alike
+        self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], __import__("acks").ACTIONS["fr"]["ajout"])
 
         self.decider.reply = (False, 0.99)
         room, job = self.scene()
