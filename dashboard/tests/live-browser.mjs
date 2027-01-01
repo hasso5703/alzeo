@@ -336,7 +336,8 @@ export async function checkLive({ BASE, DESKTOP, ok, events, cdp, evalJs, waitFo
     await evalJs(`(__lv.port.onmessage({ data: new Int16Array(512).fill(70).buffer }), 1)`);
     await check('the input hint clears on signal', `!__lt('#info')`);
     await evalJs(`(__lv.emit({ k: 'speech' }), __lv.emit({ k: 'partial', text: 'Partial example' }), __lv.emit({ k: 'ignored', listening: true }), 1)`);
-    await check('a late noise decision preserves ongoing speech', `__lt('#draft') === 'Partial example'`);
+    // the draft lives in the person's own bubble (the final recognition replaces it there)
+    await check('a late noise decision preserves ongoing speech', `__lt('.you.draft') === 'Partial example'`);
     await evalJs(`(__lv.drop(), 1)`);
     await check('a lost turn prompts a check before repeating', `__lv.stops === 1 && __lt('#info').includes('avant de répéter')`);
     await evalJs(`(__lq('#go').dispatchEvent(new MouseEvent('click', { detail: 2 })), 1)`);
