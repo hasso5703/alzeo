@@ -57,7 +57,9 @@ def append(rows, event):
     """Coalesce adjacent token deltas for the same speaker and turn. A sentence that completes an unfinished one
     takes its place: a restored page shows one bubble, as the live page did."""
     if event["k"] == "user" and isinstance(event.get("replaces"), int):
-        rows[:] = [r for r in rows if not (r["k"] == "user" and r.get("id") == event["replaces"])]
+        # rows is a list here and a bounded deque in the session channel (servers/live/channel.py): no slicing
+        for old in [r for r in rows if r["k"] == "user" and r.get("id") == event["replaces"]]:
+            rows.remove(old)
     if rows and event["k"] == "part" and rows[-1]["k"] == "part":
         last = rows[-1]
         if (event.get("id"), event.get("role")) == (last.get("id"), last.get("role")):

@@ -55,7 +55,9 @@ class Session(unittest.TestCase):
             self.assertIn("Working: yes", card)
             _, real, label = shown[1]
             self.assertEqual(label, "TALK")
-            self.assertTrue(real.endswith("Person: " + json.dumps(p["question"], ensure_ascii=False) + "\n"))
+            said = "Person: " + json.dumps(p["question"], ensure_ascii=False)
+            self.assertTrue(real.endswith(said + "\n"))
+            self.assertEqual(real.count(json.dumps(p["question"], ensure_ascii=False)), 1)  # its answer sees it once
             # then the log says it, in the order things happened: the sentence when heard, the answer when said
             lines = room.log_lines()
             asked = lines.index("Person: " + json.dumps(p["question"], ensure_ascii=False))
@@ -103,7 +105,7 @@ class Session(unittest.TestCase):
                 await settle()
                 gate.set()
                 await settle()
-            self.assertEqual(seen, [fragment, stop])  # read alone, never joined to the fragment
+            self.assertEqual(seen, [fragment])  # never joined to it, and only stops: at once, without the model
             self.assertEqual(room.ag.stopped, 1)
 
         self.both(scenario)
@@ -139,6 +141,112 @@ class Session(unittest.TestCase):
                 await base.finish(room)
             self.assertEqual(list(room.files), ["page.html"])
             self.assertNotIn("notes.txt", room.state_card())
+
+        self.both(scenario)
+
+
+class AgentAsks(unittest.TestCase):
+    """The agent asked a question on screen: the relay sees it, and only an answer goes to it."""
+
+    session = base.ConductRoutingTest.session
+    both = base.ConductRoutingTest.both
+
+    def form(self, room):
+        room.form = ({"id": "f1", "fields": [{"description": "Quel nom pour le fichier ?", "options": []}]}, 0, {}, room.job)
+
+    def test_the_question_is_in_the_log_and_the_relay_is_told_it_waits(self):
+        async def scenario(room, p):
+            self.form(room)
+            await room.prompt_field(room.job)
+            await settle()
+            self.assertIn('You (the agent\'s question, on screen): "Quel nom pour le fichier ?"', room.log_lines())
+            self.assertIn("The agent asks, on screen, and waits for the answer: «Quel nom pour le fichier ?»",
+                          room.relay_notes("", "agent"))
+
+        self.both(scenario)
+
+    def test_only_an_answer_goes_to_the_agent(self):
+        async def scenario(room, p):
+            self.form(room)
+            answered, asked_again = [], []
+
+            async def on_form(sid, text, t):
+                answered.append(text)
+
+            async def prompt_field(job):
+                asked_again.append(job)
+
+            with mock.patch.object(room, "on_form", on_form), mock.patch.object(room, "prompt_field", prompt_field):
+                for label, text in (("NOTHING", "Chérie, tu as vu mes clés ?"), ("READ", "Répète la question."),
+                                    ("ADD", "notes.txt")):
+                    with named.router(label):
+                        await room.submit(text, {})
+                        await settle()
+            self.assertEqual(answered, ["notes.txt"])  # what was said to someone else never answers the agent
+            self.assertEqual(asked_again, [room.job])  # "repeat the question" repeats it
+
+        self.both(scenario)
+
+
+class AfterTheWork(unittest.TestCase):
+    session = base.ConductRoutingTest.session
+    both = base.ConductRoutingTest.both
+
+    def test_a_promise_is_kept_when_the_task_fails(self):
+        async def scenario(room, p):
+            room.job.promised = True
+            room.ag.rewrite = [("part", ""), ("visible", [""])]  # no answer: the task ends without a sure result
+            await base.finish(room)
+            await asyncio.sleep(0.35)  # the promise waits for a quiet moment: 0.3 s when nobody speaks
+            await settle()
+            said = [d["text"] for k, d in room.events if k == "part" and d.get("role") == "voice"]
+            self.assertIn("La tâche s’est arrêtée sans résultat sûr. Les détails sont à l’écran.", said)
+
+        self.both(scenario)
+
+    def test_a_question_right_after_a_stop_is_answered_never_sent_as_a_task(self):
+        async def scenario(room, p):
+            job = room.job
+            job.cancel = room.cancel - 1  # the task was stopped; a question's turn still holds it
+            answered = mock.AsyncMock(return_value="Oui, j’ai tout arrêté.")
+            with mock.patch.object(conduct.front, "reply", answered):
+                await room.secondary(job, room.seq + 1, "Tu as bien arrêté ?", 0.0, room.cancel, "QUESTION", None)
+                await settle()
+            self.assertEqual(room.ag.asked, [p["task"]])  # nothing new sent to the agent
+            answered.assert_awaited()
+
+        self.both(scenario)
+
+    def test_the_card_says_an_approval_waits(self):
+        async def scenario(room, p):
+            pending = asyncio.get_running_loop().create_future()
+            room.ag.approvals = type("Approvals", (), {"open": {"r1": (pending, "supprimer le dossier photos")}})()
+            self.assertIn("Waiting for the person to approve on screen: \"supprimer le dossier photos\".", room.state_card())
+            pending.set_result(True)
+            self.assertNotIn("Waiting for the person to approve", room.state_card())
+
+        self.both(scenario)
+
+    def test_a_yes_right_after_the_relay_offered_is_read(self):
+        # "Je peux t’en chercher un sur le web, si tu veux." has no question mark: the yes goes to the relay
+        async def scenario(room, p):
+            room.remember("Tu connais un bon restaurant ?", "Je peux t’en chercher un sur le web après, si tu veux.")
+            seen = []
+            with named.router("WORK", seen=seen):
+                await room.submit({"fr": "Oui.", "en": "Yes."}[sl.lang()], {})
+                await settle()
+            self.assertEqual(seen, [{"fr": "Oui.", "en": "Yes."}[sl.lang()]])
+
+        self.both(scenario)
+
+    def test_a_pure_stop_never_waits_for_the_model(self):
+        async def scenario(room, p):
+            never = mock.AsyncMock(side_effect=AssertionError("the model was asked"))
+            with mock.patch.object(conduct.router, "route", never):
+                await room.submit({"fr": "Stop !", "en": "Stop!"}[sl.lang()], {})
+                await settle()
+            never.assert_not_awaited()
+            self.assertEqual(room.ag.stopped, 1)
 
         self.both(scenario)
 
@@ -193,6 +301,35 @@ class ReadItAll(unittest.TestCase):
         with mock.patch.object(type(self), "session", named.idle_session):
             self.both(scenario)
 
+    def test_while_a_new_answer_is_said_an_older_cut_one_is_not_read(self):
+        async def scenario(room, p):
+            room.cut_full = "Une ancienne réponse coupée. Deux. Trois."
+            middle = asyncio.Event()
+
+            async def ask(text, emit, job):
+                await emit("receipt", None)
+                await emit("part", "Un. ")
+                await middle.wait()
+                await emit("part", "Deux. Trois.")
+                await emit("visible", ["Un. Deux. Trois."])
+
+            room.ag.ask = ask
+            with named.router("WORK"):
+                await room.submit(p["task"], {})
+                await settle()
+            self.assertEqual(base.spoken(room), ["Un. "])
+            with named.router("READ"):
+                await room.submit({"fr": "Lis-moi tout.", "en": "Read it all."}[sl.lang()], {})
+                await settle()
+            middle.set()
+            await settle()
+            said = base.spoken(room)
+            self.assertNotIn("Une ancienne réponse coupée.", "".join(said))
+            self.assertEqual(said, ["Deux. ", "Trois."])
+
+        with mock.patch.object(type(self), "session", named.idle_session):
+            self.both(scenario)
+
 
 class Log(unittest.TestCase):
     def test_a_very_long_log_gives_way_in_one_step_and_keeps_its_new_beginning(self):
@@ -205,6 +342,13 @@ class Log(unittest.TestCase):
         again = room.log_lines()
         self.assertEqual(again[0], first[0])  # the same beginning: the engine's cache still holds it
         self.assertEqual(again[-1], 'You: "Et une de plus."')
+
+
+class Paths(unittest.TestCase):
+    def test_the_default_work_folder_is_never_said(self):
+        for text in ("J’ai écrit /home/u/Alzeo Live/fichier.txt.", "J’ai écrit ~/Alzeo Live/fichier.txt."):
+            with self.subTest(text=text):
+                self.assertEqual(str(conduct.speakable(text)), "J’ai écrit fichier.txt.")
 
 
 class StopWords(unittest.TestCase):

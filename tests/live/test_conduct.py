@@ -810,7 +810,8 @@ class ConductRoutingTest(unittest.TestCase):
             await settle()
             self.assertEqual((receipts(room, sid), room.job.voice), (["Répondu"], sid))
             await finish(room)
-            self.assertEqual("".join(spoken(room)), long)
+            # nothing said yet: Live says it will read it all, then reads it all
+            self.assertEqual("".join(spoken(room)), "D’accord, je te lirai tout dès que c’est prêt." + long)
             self.assertEqual((room.ag.steered, room.ag.asked), ([], [p["task"]]))
 
         with phrases(read=("READ", "Lis-moi tout.", "Read it all.")):
@@ -836,7 +837,12 @@ class Speakable(unittest.TestCase):
         for text, said in (("Saved in /srv/data/reports/.", "Saved in reports."),
                            ("Look in src/components/ now.", "Look in components now."),
                            ("Le fichier est dans /home/u/projet/notes.txt.", "Le fichier est dans notes.txt."),
-                           ("Il roule à 50 km/h.", "Il roule à 50 km/h.")):
+                           ("Il roule à 50 km/h.", "Il roule à 50 km/h."),
+                           ("Le fichier date du 31/12/2026.", "Le fichier date du 31/12/2026."),
+                           ("10/2.5 font 4.", "10/2.5 font 4."),
+                           ("Le ratio 1/2/3 tient.", "Le ratio 1/2/3 tient."),
+                           ("Ouvre site/affiche.html.", "Ouvre affiche.html."),
+                           ("Ouvre `/home/u/Alzeo Live/affiche.html`.", "Ouvre affiche.html.")):  # a space: in quotes
             with self.subTest(text=text):
                 self.assertEqual(str(conduct.speakable(text)), said)
 

@@ -625,14 +625,14 @@ class AnnouncementTest(CueTest):
         self.assertEqual((sid, tag), (1, "echo"))
         self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], acks.ACTIONS["fr"]["nouvelle"])
         self.assertTrue(job.announced)
-        await self.clock.advance(5)
+        await self.clock.advance(13)  # the tic-tac fills the silence: a first state after 15 s only
         self.assertEqual(self.heard(room), [])
-        await self.clock.advance(4)
+        await self.clock.advance(3)
         self.assertEqual(self.heard(room), [(1, running, "pulse")])
         self.assertEqual(room.progress[1], (job, running))
         self.assertEqual(job.signalled, (job.version, running))
         job.status, job.version = "Retour reçu pour le terminal. Je prépare la suite.", 1
-        await self.clock.advance(10)
+        await self.clock.advance(38)
         self.assertEqual(self.heard(room), [])
         await self.clock.advance(3)
         self.assertEqual(self.heard(room), [(1, job.status, "pulse")])
@@ -653,7 +653,7 @@ class AnnouncementTest(CueTest):
             self.cue.forget()
             job.voice = room.seq
 
-        await self.clock.advance(9)
+        await self.clock.advance(16)
         self.assertEqual(self.heard(room), [(1, first, "pulse")])
         self.cue.transition(room, job, "write", 3)
         await settle()
@@ -664,9 +664,9 @@ class AnnouncementTest(CueTest):
         self.assertEqual(self.cue.tasks, set())
         job.status, job.version = "Le fichier est écrit. OpenCode poursuit le travail.", 1
         user_speaks()
-        await self.clock.advance(11)
+        await self.clock.advance(38)
         self.assertEqual(self.heard(room), [])
-        await self.clock.advance(2)
+        await self.clock.advance(3)
         self.assertEqual(self.heard(room), [(3, job.status, "pulse")])
         room.dead = True
         await self.clock.advance(1)

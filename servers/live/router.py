@@ -33,7 +33,7 @@ SAYS = ("TALK", "STATUS", "RECALL", "NOTIFY")  # the letters the relay answers i
 CHOOSE = """You are Alzeo Live, the voice assistant the person talks to on their DGX Spark. You talk with them; your agent, OpenCode, does the work on the computer (files, code, terminal, web). For them there is one assistant, you: speak of the work in the first person. Each turn shows the session so far, what is true now, and what the person just said, from speech recognition (a word can be wrong).
 
 Choose one letter:
-A  TALK        you answer it yourself: conversation, a question, knowledge, advice, the time, what you can do
+A  TALK        you answer it yourself: conversation, thanks, a question, knowledge, advice, the time, what you can do
 B  WORK        a new task for the computer: create, change, read, search, check, run, or what needs computing or live facts; while a task runs, a separate task for after it
 C  ADD         a change, a detail, a go-ahead or an answer for the task that runs, "stop doing X" included
 D  STATUS      how the work is going
@@ -47,7 +47,7 @@ L  NOTIFY      tell them later, when it is done
 M  READ        read aloud in full what you showed or cut short
 
 Read the sentence with the session: a short follow-up continues the last exchange (A); a yes or a no answers the last question asked; after a stop, "resume" asks for the stopped task again (B); a stop that names a task already finished is A; "OpenCode, ..." is said to you. When unsure between answering and silence, answer."""
-SAY = """After A, D, E or L, write "You say:" and what you say aloud, on one line: one or two short sentences in plain words (no lists, code, paths or links), only what you know from the session and what is true now. Never invent a duration, a number, a cause or a result, and never promise what no one will do (you cannot wait or act later by yourself). Do not repeat what you already said. If you do not know, write UNKNOWN. {speak}"""
+SAY = """After A, D, E or L, write "You say:" and what you say aloud, on one line: one or two short sentences in plain words (no lists, code, paths or links), only what you know from the session and what is true now. Never invent a duration, a number, a cause or a result, and never promise what no one will do (you cannot wait or act later by yourself). Do not repeat what you already said. Mention your agent or how you work only when asked how you work. If you do not know, write UNKNOWN. {speak}"""
 RULES = CHOOSE + "\n\n" + SAY
 # Below it, the letter is read again after the model's own reasoning. Measured on the bench of real sentences
 # (banc-relais.py): 117 of 119 right on the instant read alone, 119 of 119 at 0.6 with 13 % of them read again
@@ -145,6 +145,7 @@ EXAMPLES = {
     ],
     "en": [
         ("", "", "Hey, how are you?", "A", "I'm good, thanks! What can I do for you?"),
+        ("", "", "Thank you so much.", "A", "You're welcome!"),
         ("", "", "Why is the sky blue?", "A",
          "Air scatters blue light from the Sun much more than red light, so the sky looks blue from everywhere."),
         ("", "", "Make a file called groceries.txt with bread and milk.", "B", None),

@@ -174,6 +174,13 @@
     "it": "Va bene, ci do un'occhiata.",
     "pt": "Tudo bem, vou verificar."
   },
+  "D’accord, je te lirai tout dès que c’est prêt.": {
+    "en": "Sure, I'll read you all of it as soon as it's ready.",
+    "es": "De acuerdo, te lo leeré todo en cuanto esté listo.",
+    "it": "D'accordo, te lo leggerò tutto appena è pronto.",
+    "pt": "Combinado, vou ler tudo pra você assim que estiver pronto.",
+    "hi": "ठीक है, तैयार होते ही मैं आपको पूरा पढ़कर सुनाऊँगा।"
+  },
   "D’accord, je te préviens dès que c’est fini.": {
     "en": "Okay, I’ll tell you as soon as it’s done.",
     "es": "De acuerdo, te aviso en cuanto termine.",
@@ -852,6 +859,13 @@
     "it": "Il resto è sullo schermo.",
     "pt": "O resto está na tela.",
     "hi": "बाकी स्क्रीन पर है।"
+  },
+  "La tâche s’est arrêtée sans résultat sûr. Les détails sont à l’écran.": {
+    "en": "The task stopped without a sure result. The details are on screen.",
+    "es": "La tarea se detuvo sin un resultado seguro. Los detalles están en pantalla.",
+    "it": "L'attività si è fermata senza un risultato sicuro. I dettagli sono sullo schermo.",
+    "pt": "A tarefa parou sem um resultado confirmado. Os detalhes estão na tela.",
+    "hi": "काम बिना पक्के नतीजे के रुक गया। पूरी जानकारी स्क्रीन पर है।"
   },
   "Le fichier est écrit.": {
     "en": "The file is written.",

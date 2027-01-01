@@ -16,6 +16,7 @@ import warmup
 from speechlang import tr
 from aiohttp import TCPConnector
 from conduct import Conduct
+import address
 from narration import clean, split
 
 HERE = Path(__file__).resolve().parent
@@ -374,6 +375,8 @@ class Room(Conduct):
                 text=tr("Trop de demandes en attente. Cette phrase n’a pas été envoyée."),
             )
         else:
+            if self.admitting and address.stop_words(x):
+                await self.cut()  # a stop behind a sentence still being read: the voice stops now, the work in turn
             self.inbound.put_nowait((x, stats))
 
     async def admit(self):
@@ -382,7 +385,10 @@ class Room(Conduct):
             self.admitting = True
             try:
                 await self.submit(x, stats)
-            except Exception:
+            except Exception as error:
+                import traceback
+
+                trace(dir="crash", text="submit: " + "".join(traceback.format_exception(error))[-4000:])
                 await self.say(
                     "error",
                     text=tr("Je n’ai pas pu traiter ta phrase. Regarde à l’écran si elle a été prise en charge avant de la redire."),

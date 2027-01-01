@@ -207,7 +207,9 @@ class Cues:
             elapsed = time.monotonic() - max(
                 job.start, room.endpoints.get(sid, 0), self.last, room.audio_at
             )
-            delay = (7.8, 12.0, 19.0)[min(2, count)] if job.announced else 2.4
+            # the tic-tac fills the silences and the relay answers "where are you?": a spoken state is worth it only
+            # now and then, the more so as the agent thinks at length (a long task said ten of them at 7.8, 12, 19 s)
+            delay = (15.0, 40.0, 80.0)[min(2, count)] if job.announced else 2.4
             if elapsed < delay:
                 continue
             if job.ack_allowed is None:

@@ -44,13 +44,16 @@ def speakable(txt):
     out = URL.sub(tr("le lien affiché"), out)
     # a path between backquotes may hold spaces ("/home/x/Alzeo Live/notes.txt"): its last name only
     out = re.sub(r"`((?:~|/)[^`\n]*/)([^`/\n]+)`", r"\2", out)
+    out = re.sub(r"(?:~|(?:/[^/\s]+)+)?/Alzeo Live/", "", out)  # the default work folder, with its space
     def last_name(m):
         core = m.group(0).rstrip(".,;:!?»)")
         return core.rstrip("/").rsplit("/", 1)[-1] + m.group(0)[len(core):]  # a folder ("/srv/data/reports/"): its name
 
     out = PATH.sub(last_name, out).replace("`", "")
-    out = re.sub(r"(?:[\w.~-]+/)+([\w.-]+\.\w{1,6})\b", r"\1", out)  # "Alzeo Live/affiche.html": its file
-    out = re.sub(r"\b(?:[\w.~-]+/){2,}", lambda m: m.group(0).rstrip("/").rsplit("/", 1)[-1], out)  # "src/components/"
+    # a path's parts hold a letter (never a date "31/12/2026" or a fraction "10/2.5"), and a file's extension too
+    part = r"[\w.~-]*[^\W\d][\w.~-]*/"
+    out = re.sub(r"(?:" + part + r")+([\w.-]+\.[^\W\d]\w{0,5})\b", r"\1", out)  # "Alzeo Live/affiche.html": its file
+    out = re.sub(r"\b(?:" + part + r"){2,}", lambda m: m.group(0).rstrip("/").rsplit("/", 1)[-1], out)  # "src/components/"
     if out == str(txt):
         return txt
     passage = getattr(txt, "passage", None)
@@ -354,6 +357,8 @@ class Conduct:
         if opts and not all(norm(x) in norm(text) for x in opts):
             text += " " + ", ".join(opts) + "."
         self.mem.add("question", text)
+        self.form_text = text
+        self.note("You (the agent's question, on screen)", text)
         await self.immediate(self.seq, text, time.monotonic(), "work")
 
     async def on_form(self, sid, text, t):
@@ -659,7 +664,7 @@ class Conduct:
             if await may_announce(self, queued) and self.deliver_deferred(sid, t):
                 queued.announced = True
 
-    async def respond_direct(self, kind, sid, txt, t, epoch, relay=False, said=("TALK", ())):
+    async def respond_direct(self, kind, sid, txt, t, epoch, relay=False, said=("TALK", (), None)):
         try:
             if self.dead or epoch != self.cancel:
                 return
@@ -722,6 +727,7 @@ class Conduct:
             self.form is None
             and not self.expired_field
             and not approving
+            and getattr(self, "asked_seq", -1) != self.seq  # the relay just answered: a "yes" may take its offer
             and address.backchannel(
                 address.bare(txt), working and not self.awaits_answer()
             )
@@ -777,12 +783,16 @@ class Conduct:
         label = None
         current = self.form
         notes = self.relay_notes(asked, asked_by, released)
-        if self.h is not None and router.decider.alpha:
+        stop = address.stop_words(txt)
+        if self.h is not None and (router.decider.alpha or stop):
             async def thinking():
                 await self.say("phase", id=sid, value="thinking")  # the page plays its tic-tac while the relay thinks
 
             seen = {"thinking": thinking}
-            letter, p = await router.route(self.h, txt, self.log_lines(), self.state_card(), notes, seen)
+            if stop:
+                letter, p = "STOP", 1.0  # only stops: at once, never behind a slow read of a busy engine
+            else:
+                letter, p = await router.route(self.h, txt, self.log_lines(), self.state_card(), notes, seen)
             if self.dead or (released and released != self.seq):
                 return
             label = "STOP" if letter is None and address.stop_words(txt) else router.decide(letter, p, working)
@@ -843,10 +853,22 @@ class Conduct:
             exact = any(
                 norm(str(x.get("label", ""))) == norm(txt) for x in field.get("options") or []
             )
-            asks = label in ("STATUS", "RECALL") or (label == "TALK" and txt.rstrip().endswith("?"))
             if label == "UNFINISHED" and not exact:
                 await self.hold(sid, txt, t)  # the answer is not finished yet: it waits for the rest like any sentence
                 return
+            if label == "NOTHING" and not exact:  # said to someone else, or a lone "euh": never the agent's answer
+                self.note("Person", txt, HEARD_AS["NOTHING"])
+                await self.receipt(sid, tr("Vu"))
+                await self.final(sid)
+                return
+            if label == "READ" and not exact:  # "repeat the question"
+                self.note("Person", txt, HEARD_AS["READ"])
+                await self.receipt(sid, tr("Répondu"))
+                await self.prompt_field(current[3])
+                await self.final(sid)
+                return
+            # the relay saw the question (its notes): what it answers itself is for it, the rest answers the agent
+            asks = label in ("TALK", "STATUS", "RECALL", "NOTIFY")
             if exact or not asks:
                 self.note("Person", txt, "an answer to the agent's question")
                 await self.on_form(sid, txt, t)
@@ -867,8 +889,7 @@ class Conduct:
         trace = getattr(self, "trace_row", None)
         if trace:
             trace(dir="route", id=sid, front=label, to=to, busy=working)
-        if label != "UNFINISHED":
-            self.note("Person", txt, HEARD_AS.get(label, ""))
+        heard = self.note("Person", txt, HEARD_AS.get(label, "")) if label != "UNFINISHED" else None
         if not self.form:
             if label == "NOTHING":
                 self.deliver_deferred(sid, t)
@@ -894,7 +915,7 @@ class Conduct:
             kind = {"TALK": "CHAT", "STATUS": "STATUS", "RECALL": "REMEMBER", "NOTIFY": "STATUS"}[label]
             self.awaiting[sid] = txt
             task = a.create_task(self.respond_direct(kind, sid, txt, t, self.cancel, relay=to == "relay",
-                                                     said=(label, notes)))
+                                                     said=(label, notes, heard)))
             self.sides.add(task)
             task.add_done_callback(self.sides.discard)
             return
@@ -913,7 +934,7 @@ class Conduct:
             await self.say("busy", queued=False)
             kind = {"TALK": "QUESTION", "STATUS": "INFO", "RECALL": "MEM", "NOTIFY": "NOTIFY", "ADD": "STEER",
                     "WORK": "QUEUE"}.get(label, "STEER")
-            task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, kind, to, said=(label, notes)))
+            task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, kind, to, said=(label, notes, heard)))
             self.sides.add(task)
             self.side_ids.add(sid)
             task.add_done_callback(self.sides.discard)
@@ -956,6 +977,9 @@ class Conduct:
                 lines.append("Promise: tell the person when this task is finished.")
         else:
             lines.append("Working: no, nothing is running now.")
+        approvals = [d for c, d in getattr(getattr(self.ag, "approvals", None), "open", {}).values() if not c.done()]
+        if approvals:
+            lines.append("Waiting for the person to approve on screen: " + quote(approvals[-1], 200) + ".")
         queued = [q.text for q in list(getattr(self.pending, "_queue", ()))]
         if queued:
             lines.append("Waiting to start after it: " + "; ".join(quote(q) for q in queued) + ".")
@@ -973,10 +997,14 @@ class Conduct:
         return clip("\n".join(lines), CARD_MAX)
 
     def note(self, who, text, what=""):
-        """One line of the session log: who said it, and what it was when that matters."""
+        """One line of the session log: who said it, and what it was when that matters. The line is returned: the
+        relay's answer to this very sentence leaves it out (the sentence is already the prompt's last line)."""
         if text and str(text).strip():
             body = json.dumps(clip(safe(plain_text(text)), 700), ensure_ascii=False)
-            self.log.append(f"{who}{' (' + what + ')' if what else ''}: {body}")
+            line = f"{who}{' (' + what + ')' if what else ''}: {body}"
+            self.log.append(line)
+            return line
+        return None
 
     def note_task(self, job):
         """A task in the session log once it ended: what the agent did, by nature and target, and how it ended. The
@@ -1008,16 +1036,20 @@ class Conduct:
         """What the card cannot say about this very sentence: the question it may answer, and whether the person
         stopped after it (an unfinished sentence nothing followed)."""
         notes = []
-        if asked:
+        if self.form is not None and getattr(self, "form_text", ""):
+            notes.append("The agent asks, on screen, and waits for the answer: «" + clip(safe(self.form_text), 240) + "»")
+        elif asked:
             notes.append(("The agent just asked: «" if asked_by == "agent" else "You just asked: «") + clip(safe(asked), 200) + "»")
         if released:
             notes.append("The person stopped speaking after this sentence.")
         return notes
 
-    async def relay_says(self, txt, label, notes, metric=None):
+    async def relay_says(self, txt, label, notes, heard=None, metric=None):
         """The relay's answer: the letter it chose, on its prompt rebuilt with what is true now (the same beginning,
-        so the engine only computes the new part)."""
-        full, real = router.prompt(sl.lang(), self.log_lines(), self.state_card(), txt, notes)
+        so the engine only computes the new part). The log line of this very sentence (heard) stays out of it: the
+        sentence is the prompt's last line already."""
+        log = [line for line in self.log_lines() if line is not heard]
+        full, real = router.prompt(sl.lang(), log, self.state_card(), txt, notes)
         return await router.answer(self.h, full, real, label, metric)
 
     def asked_question(self):
@@ -1041,7 +1073,10 @@ class Conduct:
                 return
             if not (self.listener.active or getattr(self, "recognizing", False) or self.speaking):
                 break
-        if self.playback.ready():
+        if not job.success:  # the promise holds for a task that failed too: it is said, not only shown
+            await self.immediate(self.seq, tr("La tâche s’est arrêtée sans résultat sûr. Les détails sont à l’écran."),
+                                 time.monotonic())
+        elif self.playback.ready():
             self.deliver_deferred(self.seq, time.monotonic())
 
     async def read_all_of(self, sid, t):
@@ -1051,17 +1086,19 @@ class Conduct:
         running = self.job and self.job.running and self.job.cancel == self.cancel
         await self.receipt(sid, tr("Répondu"))
         cut = getattr(self, "cut_job", None)
-        if running and cut is self.job:
+        if running:
             self.job.voice = sid  # run_one says the rest of this answer on this turn, as it comes
-            if getattr(self, "cut_rest", None):
+        if running and (cut is self.job or self.job.spoke):
+            # the answer being said: what the cut left unsaid now, the rest in full as it comes
+            if cut is self.job and getattr(self, "cut_rest", None):
                 rest, self.cut_rest = "".join(self.cut_rest), []
-                await self.immediate(sid, rest, t)  # what the cut left unsaid so far
-        else:
-            if running:
-                self.job.voice = sid
-            text = getattr(self, "cut_full", "") or self.last_full
-            if text:
-                await self.immediate(sid, text, t)
+                await self.immediate(sid, rest, t)
+        elif getattr(self, "cut_full", ""):
+            await self.immediate(sid, self.cut_full, t)  # the latest answer that was cut
+        elif running:
+            await self.immediate(sid, tr("D’accord, je te lirai tout dès que c’est prêt."), t)
+        elif self.last_full:
+            await self.immediate(sid, self.last_full, t)
         await self.final(sid)
 
     async def hold(self, sid, txt, t):
@@ -1112,17 +1149,17 @@ class Conduct:
         await self.immediate(sid, tr("D’accord, j’arrête."), t)
         await self.final(sid)
 
-    async def secondary(self, job, sid, txt, t, cancel, kind="STEER", to=None, said=("TALK", ())):
+    async def secondary(self, job, sid, txt, t, cancel, kind="STEER", to=None, said=("TALK", (), None)):
         try:
             async with TurnOrder(self.order) as order:
                 if self.dead or cancel != self.cancel:
                     return
                 if job is None or job.cancel != self.cancel:
-                    if to == "relay":
+                    if to == "relay" or kind in ("QUESTION", "INFO", "MEM", "NOTIFY"):
                         # the work ended meanwhile: the relay still answers, and passes nothing on
                         answer = None
                         with contextlib.suppress(Exception):
-                            answer = await front.reply(self, "CHAT", txt, said=("TALK", said[1]))
+                            answer = await front.reply(self, "CHAT", txt, said=("TALK", *said[1:]))
                         if self.dead or cancel != self.cancel:
                             return
                         await self.receipt(
@@ -1178,7 +1215,7 @@ class Conduct:
                     if kind == "NOTIFY" and job.running:
                         job.promised = True
                     obs["say"] = lambda metric=None: self.relay_says(
-                        txt, said[0] if said[0] in router.SAYS else "TALK", said[1], metric)
+                        txt, said[0] if said[0] in router.SAYS else "TALK", said[1], said[2], metric)
                     kind, answer = await side.compose(self.h, txt, obs, kind, metric)
                 if getattr(self, "trace_row", None):  # what Live does with the label
                     self.trace_row(dir="side", id=sid, label=obs["front"], kind=kind, to=to)
@@ -1617,7 +1654,7 @@ class Conduct:
             job.compacting = False
             job.running = self.busy = False
             self.finished.append(job)  # done or stopped, for the router and the voice's account of the work
-            if job.promised and job.success and not job.aborted:
+            if job.promised and not job.aborted:
                 task = a.create_task(self.keep_promise(job))
                 self.sides.add(task)
                 task.add_done_callback(self.sides.discard)
