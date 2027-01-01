@@ -242,31 +242,33 @@ class Live:
         return action not in ("diag_bundle", "gpu_clock")
 
     def snapshot(self, owner):
+        # one lock for who owns it and what is said: another browser claiming Live in between was shown its session
+        # (CodeRabbit review of v1.79.0)
         with self.lock:
             if self.active and owner != self.owner:
                 # what another browser may know of a session it cannot join: since when, whether its own browser is
                 # still there and OpenCode still working (a lost tab waits CHANNEL grace, 180 s, after the work ends)
-                other = {"stage": "in_use", "active": True, "since": int(self.since or 0)}
+                other = {"stage": "in_use", "active": True, "since": int(self.since or 0),
+                         "started": int((self.since or 0) * 1000)}
                 path = self.path if self.stage.get("stage") == "ready" else None
             else:
                 other = None
+                result = {
+                    **self.stage,
+                    "active": self.active,
+                    "restore": live_lanes.public_restore(self.record)
+                    if not self.active
+                    else None,
+                }
+                if self.active:
+                    result.update(session=self.sid, voice=self.voice)
+                path = self.path
         if other is not None:
             if path:
                 with contextlib.suppress(OSError, Refused, ValueError):
                     room = live_transport.call(path, "status")
                     other.update(away=not room.get("attached"), busy=bool(room.get("busy")))
             return other
-        with self.lock:
-            result = {
-                **self.stage,
-                "active": self.active,
-                "restore": live_lanes.public_restore(self.record)
-                if not self.active
-                else None,
-            }
-            if self.active:
-                result.update(session=self.sid, voice=self.voice)
-            path = self.path
         if path and result["stage"] == "ready":
             with contextlib.suppress(OSError, Refused, ValueError):
                 result["room"] = live_transport.call(path, "status")
@@ -563,7 +565,7 @@ class Live:
         if op == "spend_code":
             # a browser already signed in will not use the code its link carried: spent at once, nothing signed in
             require(isinstance(data.get("code"), str), "bad_request")
-            self.cp.spend_code(data["code"])
+            require(self.cp.spend_code(data["code"]) is not None, "unavailable")  # the page tries again
             return {"ok": True}
         if op == "end_other":
             # a signed-in browser ends a session it does not own (its own tab lost, or another device): every session
@@ -572,7 +574,7 @@ class Live:
             # switch, where its own owner may not cancel either (code review of v1.79.0)
             with self.lock:
                 require(self.active and self.owner and owner != self.owner, "changed")
-                require(data.get("since") == int(self.since or 0), "changed")
+                require(data.get("started") == int((self.since or 0) * 1000), "changed")
                 require(self.stage["stage"] not in SWITCHING, "working")
                 self.stop_requested.set()
                 self.end_requested.set()

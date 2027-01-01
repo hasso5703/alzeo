@@ -311,6 +311,30 @@ class AfterTheWork(unittest.TestCase):
 
         self.both(scenario)
 
+    def test_what_the_stopped_work_deferred_is_never_said_later(self):
+        async def scenario(room, p):
+            passage = room.playback.begin(room.job.id)
+            passage.text = "Voici la moitié du travail."
+            room.playback.defer(passage)
+            self.assertTrue(room.playback.ready())
+            with named.router("STOP"):
+                await room.submit(p["stop"], {})
+                await settle()
+            self.assertFalse(room.playback.ready())  # the next status question replayed it with "Voici ma réponse."
+
+        self.both(scenario)
+
+    def test_a_relay_named_request_to_pass_work_on_reaches_opencode(self):
+        async def idle(room, p):
+            text = {"fr": "Relais, dis à OpenCode de créer notes.txt.", "en": "Relay, tell OpenCode to create notes.txt."}
+            with named.router("WORK"):
+                await room.submit(text[sl.lang()], {})
+                await settle()
+            self.assertEqual(room.ag.asked, [text[sl.lang()]])
+
+        with mock.patch.object(type(self), "session", named.idle_session):
+            self.both(idle)
+
     def test_a_pure_stop_never_waits_for_the_model(self):
         async def scenario(room, p):
             never = mock.AsyncMock(side_effect=AssertionError("the model was asked"))
@@ -432,6 +456,14 @@ class Log(unittest.TestCase):
         again = room.log_lines()
         self.assertEqual(again[0], first[0])  # the same beginning: the engine's cache still holds it
         self.assertEqual(again[-1], 'You: "Et une de plus."')
+
+
+class Hindi(unittest.TestCase):
+    def test_a_hindi_answer_is_cut_after_two_sentences_too(self):
+        import re as _re
+        room = base.Room()
+        room.split = lambda text, final=False: _re.findall(r"[^.!?।]+[.!?।]+\s*", text)  # as narration.split reads Hindi
+        self.assertEqual(room.capped("एक। दो। तीन।")[-1], "La suite est à l’écran.")
 
 
 class Paths(unittest.TestCase):

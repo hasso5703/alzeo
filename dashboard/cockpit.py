@@ -12186,6 +12186,10 @@ CODE_FAILS: list = []    # the times of the wrong codes of the last CODE_TTL_S s
 CODES_SINCE = time.time()
 # The codes used, until they would have expired: a used code never signs in again, whatever the file says.
 CODES_USED: dict = {}
+# the sessions signed out here (their signature, until their codes' lifetime is over): a code one of them drew signs
+# nothing in, whatever the codes file says (a draw still on its way at the sign-out, or a file that could not be
+# written: CodeRabbit review of v1.79.0)
+SIGNED_OUT: dict = {}
 
 CODE_HASH = re.compile(r"[0-9a-f]{64}")
 
@@ -12280,6 +12284,8 @@ def draw_code(session: tuple[str, int, str] | None) -> str | None:
     if not session or DRY_RUN_SHARED:     # a dry run on the box's own folder writes no code: none would sign in
         return None
     kind, born, sig = session
+    if sig in SIGNED_OUT:                 # a draw that arrives after its session's sign-out
+        return None
     code, now, f = f"{secrets.randbelow(10 ** 8):08d}", time.time(), CONFIG_DIR / CODES_FILE
     try:
         with codes_locked():
@@ -12301,8 +12307,12 @@ def draw_code(session: tuple[str, int, str] | None) -> str | None:
 
 
 def drop_page_codes(drawer: str) -> None:
-    """The codes a session drew go with its sign-out (a 12-hour one's too: nothing of it is revoked, but its codes are)."""
+    """The codes a session drew go with its sign-out (a 12-hour one's too: nothing of it is revoked, but its codes are).
+    The sign-out is held in memory first: its codes are refused at their use even when the file cannot be written."""
     now, f = time.time(), CONFIG_DIR / CODES_FILE
+    for gone in [d for d, until in SIGNED_OUT.items() if until <= now]:
+        del SIGNED_OUT[gone]
+    SIGNED_OUT[drawer] = now + CODE_TTL_S + 60
     try:
         with codes_locked():
             try:
@@ -12318,9 +12328,10 @@ def drop_page_codes(drawer: str) -> None:
         return
 
 
-def spend_code(typed: str) -> bool:
+def spend_code(typed: str) -> bool | None:
     """A code a page drew that a browser already signed in will not use: spent at once, as if used (security review:
-    it stayed valid its 10 minutes). Nothing is signed in."""
+    it stayed valid its 10 minutes). Nothing is signed in. None when the codes could not be had (their lock held): the
+    code is not spent, and the caller says so, so that the page tries again."""
     digits = re.sub(r"[\s-]", "", unicodedata.normalize("NFKC", typed or ""))
     if not re.fullmatch(r"[0-9]{8}", digits):
         return False
@@ -12336,11 +12347,11 @@ def spend_code(typed: str) -> bool:
                         and hmac.compare_digest(c["h"].encode(), want.encode())), None)
             if hit is None:
                 return False
-            CODES_USED[hit["h"]] = float(hit["exp"])
+            CODES_USED[hit["h"]] = float(hit["exp"])  # spent in memory even when the file cannot be written
             write_codes([c for c in codes if c is not hit and code_entry_end(c, now) is not None])
             return True
     except OSError:
-        return False
+        return None
 
 
 def take_code(typed: str) -> bool:
@@ -12989,6 +13000,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if entry and entry.get("by") == "page" and not (
                 isinstance(born, int) and not isinstance(born, bool) and 0 <= now - born < lasting - 60
                 and not (entry.get("kind") == "sesl" and entry.get("drawer") in REVOKED)
+                and entry.get("drawer") not in SIGNED_OUT
             ):
                 entry = None
             if not (by_key or entry):

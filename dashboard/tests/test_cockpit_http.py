@@ -134,6 +134,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         # the login rate limiter is process state: every test starts un-punished
         self.cp.LOGIN_FAILS.clear()
+        self.cp.SIGNED_OUT.clear()  # two 12-hour sign-ins of one second are one session: a test's sign-out is its own
 
     # ---- helpers -------------------------------------------------------------
     def req(self, method, path, body=None, cookie=None, headers=None, raw_body=None):
@@ -443,6 +444,20 @@ class Login(Base):
                 self.assertEqual(st, 200)
                 self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
 
+    def test_a_sign_out_refuses_its_codes_even_when_the_file_cannot_be_written(self):
+        # the codes file's lock was held, or a draw was still on its way: the codes stayed, and signed in
+        for remember in (True, False):
+            with self.subTest(remember=remember):
+                st, hdrs, _ = self.req("POST", "/api/login", {"key": API_KEY, "remember": remember})
+                cookie = hdrs.get("Set-Cookie", "").split(";")[0]
+                code = self.draw(cookie)
+                session = self.cp.session_of(cookie)
+                with mock.patch.object(self.cp, "write_codes", return_value=False):
+                    st, _, _ = self.req("POST", "/api/logout", {"csrf": self.csrf(cookie)}, cookie=cookie)
+                self.assertEqual(st, 200)
+                self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403, "a signed-out session's code")
+                self.assertIsNone(self.cp.draw_code(session), "a draw arriving after the sign-out")
+
     def test_a_sign_in_by_key_spends_the_code_left_in_its_field(self):
         code = self.draw(self.login())
         self.assertEqual(self.req("POST", "/api/login", {"key": API_KEY, "code": code})[0], 200)
@@ -462,6 +477,17 @@ class Login(Base):
         self.assertEqual(sum(1 for c in codes if c.get("by") == "page"), 3)
         for c in theirs:
             self.assertEqual(self.req("POST", "/api/login", {"code": c})[0], 200, c)
+
+    def test_a_code_the_cockpit_cannot_spend_yet_is_said_so(self):
+        cookie = self.login()
+        code = self.draw(cookie)
+        with mock.patch.object(self.cp, "codes_locked", side_effect=OSError("held")):
+            st, _, _ = self.req("POST", "/api/live", {"op": "spend_code", "code": code, "csrf": self.csrf(cookie)},
+                                cookie=cookie)
+        self.assertEqual(st, 409)  # "unavailable": the page tries again; it was told it was spent
+        st, _, _ = self.req("POST", "/api/live", {"op": "spend_code", "code": code, "csrf": self.csrf(cookie)}, cookie=cookie)
+        self.assertEqual(st, 200)
+        self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
 
     def test_a_code_a_signed_in_browser_drops_is_spent(self):
         cookie = self.login()

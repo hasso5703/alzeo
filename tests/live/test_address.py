@@ -390,8 +390,9 @@ class Routing(unittest.TestCase):
         self.both(scenario)
 
     def test_a_sentence_named_for_opencode_survives_a_router_failure(self):
-        # the model cannot be read (an error, or a token outside the letters): the sentence still reaches OpenCode as
-        # said, and an unnamed one too, while it works or not: work is never lost on doubt
+        # the model cannot be read (an error, or a token outside the letters): a sentence named for OpenCode still
+        # reaches it as said (the person chose where it goes); an unnamed one is never sent on a guess, as a task or a
+        # correction of the running one: Live asks to say it again
         failing = mock.patch.object(conduct.router.decider, "infer", mock.AsyncMock(side_effect=ValueError("decision")))
 
         async def working(room, p):
@@ -400,7 +401,10 @@ class Routing(unittest.TestCase):
                 await settle()
                 await room.submit(p["fix"], {})
                 await settle()
-            self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()], p["fix"]])
+            self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()]])
+            self.assertEqual(receipts(room, room.seq), ["Rien lancé"])
+            said = [d["text"] for k, d in room.events if k == "part" and d.get("id") == room.seq]
+            self.assertEqual(said, ["Je n’ai pas pu traiter cette phrase. Redis-la."])
 
         async def idle(room, p):
             with failing:

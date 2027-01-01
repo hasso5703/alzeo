@@ -29,8 +29,9 @@ def transcript(model, x, language, draft, block, peer=-1):
         return tag + heard  # a whole sentence in another language is what the person said: kept, in this conversation
     # Qwen names the language it heard before the words, and on a word or two it can name the wrong one ("Oui." read
     # as English "We.", a hum as Chinese): the draft of the recognizer of this conversation's language, of this very
-    # sound, stands then. With no words in the draft, the reading stays in the other language: not confirmed.
-    return tag + draft.strip() if norm(draft) else out
+    # sound, stands then, when it is as short (a longer draft is what the verifier did not confirm). Otherwise the
+    # reading stays in the other language: not confirmed.
+    return tag + draft.strip() if 0 < len(norm(draft).split()) <= 3 else out
 
 
 def disconnected(s):

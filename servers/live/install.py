@@ -36,6 +36,7 @@ from assets import (
     content_id,
     digest,
     fingerprint,
+    kept_copy,
     manifest,
     scratch,
     sweep,
@@ -209,6 +210,11 @@ def inspect(home, speech, *, full=False, reclaim=True):
                     continue
             except OSError:
                 pass
+        if kept_copy(models.root, spec) is not None:
+            # the same file in an older pack: linked, no download and no space (the update of v1.79.0 refused to
+            # prepare on a box short of space that needed none: CodeRabbit review)
+            row["reuse"] += spec["size"]
+            continue
         total += spec["size"]
         if "compressed" in spec:
             packed.append(spec["compressed"]["size"])

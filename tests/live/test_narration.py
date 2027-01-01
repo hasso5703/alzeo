@@ -32,6 +32,10 @@ class NarrationTests(unittest.TestCase):
             yield render((text[:i], text[i:]))
         yield render(list(text))
 
+    def test_a_path_with_an_identifier_folder_is_said_by_its_file_name(self):
+        with patch.object(audio, "tr", lambda s: s):
+            self.assertEqual(audio.clean("Voir /home/01a2b49d-64f5-79e1-908c-093620bf952c/notes.txt").strip(), "Voir notes.txt")
+
     def test_code_and_query_are_never_split_into_spoken_sentences(self):
         fence = chr(96) * 3
         text = (

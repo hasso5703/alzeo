@@ -150,15 +150,16 @@ class Decide(unittest.TestCase):
                         want = "WORK" if label == "ADD" and not working else label  # nothing runs to add to
                         self.assertEqual(router.decide(label, p, working), want)
 
-    def test_work_is_never_lost_when_the_model_cannot_be_asked(self):
+    def test_nothing_is_done_on_a_guess_when_the_model_cannot_be_asked(self):
+        # an unread sentence sent as a correction changed the running task (CodeRabbit review of v1.79.0)
         for working in (False, True):
-            self.assertEqual(router.decide(None, 0.0, working), "ADD" if working else "WORK")
+            self.assertEqual(router.decide(None, 0.0, working), "AGAIN")
 
     def test_every_read_gives_a_label_live_acts_on(self):
         for label in [None, *LABELS]:
             for p in [n / 20 for n in range(21)]:
                 for working in (False, True):
-                    self.assertIn(router.decide(label, p, working), LABELS)
+                    self.assertIn(router.decide(label, p, working), [*LABELS, "AGAIN"])
 
 
 class Route(unittest.IsolatedAsyncioTestCase):

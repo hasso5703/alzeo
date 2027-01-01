@@ -319,6 +319,23 @@ class Packaging(Base):
 
 
 class Status(Base):
+    def test_a_file_an_older_pack_holds_is_no_download_and_no_space(self):
+        # the update of v1.79.0 changed the pack's name: a box short of space was refused though it needed none
+        home, speech = self.tmp / "home", self.tmp / "speech"
+        a = pin(DATA, "models/a.bin")
+        doc = {"models": [a], "build": [], "wheels": {"runtime": 10, "synthesis": 20, "acceleration": 900}}
+        client = {"ready": True, "download": 0, "required": 0}
+        old = home / "pack-0ld"
+        (old / "models").mkdir(parents=True)
+        (old / "models/a.bin").write_bytes(DATA)
+        with (
+            mock.patch.multiple(I, manifest=lambda: doc, platform_status=lambda: ([], False), runtime=lambda h, g: None),
+            mock.patch.object(I.live_client, "plan", return_value=client),
+        ):
+            info = I.inspect(home, speech)
+        (row,) = info["models"]
+        self.assertEqual((row["download"], row["reuse"]), (0, len(DATA)))
+
     def test_status_after_a_cut_and_indexed_inputs(self):
         home, speech = self.tmp / "home", self.tmp / "speech"
         code = b"pub fn f() {}"

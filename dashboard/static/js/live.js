@@ -1009,6 +1009,7 @@
               s.orders.delete(m.replaces);
               turn = before;
               delete turn.dataset.delivery;
+              turn.removeAttribute('aria-label'); // a screen reader read the fragment and its receipt
               turn.textContent = m.text;
             } else if (s.draftRow?.isConnected) {
               turn = s.draftRow;
@@ -1314,7 +1315,7 @@
       const b = $('#end-other');
       if (performance.now() > endOtherUntil) {
         endOtherUntil = performance.now() + 10000;
-        endOtherSince = run?.since ?? null;
+        endOtherSince = run?.started ?? null;
         b.textContent = ui('Oui, terminer l’autre session', 'Yes, end the other session');
         info.textContent = endOtherAsk();
         setTimeout(() => {
@@ -1326,7 +1327,7 @@
       b.disabled = true;
       try {
         // the session this page showed, and no other that started meanwhile
-        await request('end_other', { since: endOtherSince });
+        await request('end_other', { started: endOtherSince });
         info.textContent = ui('Session terminée. Tu peux démarrer.', 'Session ended. You can start.');
       } catch (e) {
         if (e?.message === 'working')
@@ -3081,7 +3082,10 @@
         if (token !== page) return;
         let row = null,
           role = null;
+        // a sentence that completed an unfinished one takes its place, as on the live page
+        const replaced = new Set(data.entries.filter((m) => m.k === 'user' && m.replaces != null).map((m) => m.replaces));
         for (const m of data.entries) {
+          if (m.k === 'user' && replaced.has(m.id)) continue;
           if (m.k === 'user' || m.k === 'part') {
             const actor = m.k === 'user' ? ui('Toi', 'You') : 'Alzeo Live';
             const key = actor + '-' + m.id;
@@ -3227,7 +3231,7 @@
       else if (p.active && !detached) info.textContent = p.step || '';
       if (['finished', 'cancelled'].includes(p.stage) && !preparing) info.textContent = '';
       if (p.stage === 'failed' && !preparing) info.textContent = explain(p.reason);
-      if (p.stage === 'in_use' && performance.now() <= endOtherUntil && p.since !== endOtherSince) {
+      if (p.stage === 'in_use' && performance.now() <= endOtherUntil && p.started !== endOtherSince) {
         // another session now: the question was about the one before, asked again from the start
         endOtherUntil = 0;
         $('#end-other').textContent = ui('Terminer cette session', 'End that session');

@@ -267,7 +267,7 @@ class Conduct:
             self.cut_full = ""  # the whole answer, once the agent finished writing it (run_one)
             self.queue_speech(sid, Segment(tr("La suite est à l’écran."), passage), job.start)
             return
-        if re.search(r"[.!?…]\W*$", seg.strip()):
+        if re.search(r"[.!?…।]\W*$", seg.strip()):
             self.said_n += 1
         self.queue_speech(sid, Segment(seg, passage), job.start)
 
@@ -291,7 +291,7 @@ class Conduct:
                 self.cut_job = None
                 return said + [tr("La suite est à l’écran.")]
             said.append(chunk)
-            if re.search(r"[.!?…]\W*$", chunk.strip()):
+            if re.search(r"[.!?…।]\W*$", chunk.strip()):
                 n += 1
         return said
 
@@ -885,6 +885,8 @@ class Conduct:
         # A sentence that opens with a name goes to it: "OpenCode, ..." to the agent as said, "Relais, ..." is answered
         # by the quick voice, which never starts work.
         to = address.addressee(txt) if self.form is None else None
+        if to == "relay" and "opencode" in address.flat(txt).replace(" ", ""):
+            to = "agent"  # "Relais, dis à OpenCode de…" asks to pass it on: it goes to OpenCode as said
         if to == "agent" and label not in ("STOP", "MUTE", "UNMUTE", "WORK", "UNFINISHED"):
             label = "ADD" if working else "WORK"
         elif to == "relay" and label in ("WORK", "ADD"):
@@ -898,6 +900,12 @@ class Conduct:
         trace = getattr(self, "trace_row", None)
         if trace:
             trace(dir="route", id=sid, front=label, to=to, busy=working)
+        if label == "AGAIN":  # the model could not read it: nothing on a guess, neither a task nor a correction
+            self.note("Person", txt, "not read: asked to say it again")
+            await self.receipt(sid, tr("Rien lancé"))
+            await self.immediate(sid, tr("Je n’ai pas pu traiter cette phrase. Redis-la."), t)
+            await self.final(sid)
+            return
         heard = self.note("Person", txt, HEARD_AS.get(label, "")) if label != "UNFINISHED" else None
         if not self.form:
             if label == "NOTHING":
@@ -1149,11 +1157,13 @@ class Conduct:
         await self.cut()  # what was about to be said goes too, not only what is playing
         if (self.job and self.job.running and self.busy) or not self.pending.empty():
             msg = await self.cancel_job(sid, t)
+            self.playback.drop_waiting()  # what the stopped work had left to say, deferred meanwhile, is not said later
             await self.receipt(sid, tr("Arrêté") if msg == tr("D’accord, j’arrête.") else msg)
             return
         # nothing runs: a correction or a request still on its way is void too (launch_job reads stop_seq); an answer on
         # its way stays on screen, unsaid
         self.done_pending = None
+        self.playback.drop_waiting()
         await self.receipt(sid, tr("Arrêté"))
         self.mem.add("event", tr("D’accord, j’arrête."))
         await self.immediate(sid, tr("D’accord, j’arrête."), t)

@@ -57,6 +57,13 @@ class Playback:
             self.open.pop(item)
             self.waiting.append(item)
 
+    def drop_waiting(self):
+        """A stop: nothing deferred from the stopped work is said later (the next status question replayed it with
+        "Voici ma réponse.": CodeRabbit review of v1.79.0). Its text stays on screen."""
+        for item in list(self.waiting) + list(self.finishing):
+            self.discard(item)
+        self.waiting.clear()
+
     def sent(self, serial, text):
         item = getattr(text, "passage", None)
         if item is not None and item in self.open and not item.started:

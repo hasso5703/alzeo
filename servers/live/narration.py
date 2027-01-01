@@ -74,9 +74,9 @@ def clean(t):
         t,
     )
     t = re.sub(r"https?://\S+", speak_link, t, flags=re.I)
+    t = _PATH.sub(lambda m: m.group(1), t)  # a path's last name first: a folder named by an identifier goes with it
     t = _UUID.sub(tr("un identifiant à l’écran"), t)
     t = _HEX.sub(tr("un identifiant à l’écran"), t)
-    t = _PATH.sub(lambda m: m.group(1), t)
     t = re.sub(r"[\x00-\x1f#*_~" + chr(96) + r"]+", " ", t)
     t = speak_numbers(t, sl.lang(), sl.profile())
     t = t.replace("OpenCode", "Open Code")

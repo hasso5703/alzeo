@@ -151,7 +151,7 @@ def tailscale(port: int, relay_port: int, busy: set, run=run_json, which=shutil.
     if mine:
         p, public = next((r for r in mine if not r[1]), mine[0])
         out["url"], out["url_public"] = address(p), public
-        if relay_port and p + 1 not in relays and p + 1 not in used:
+        if relay_port and p < 65535 and p + 1 not in relays and p + 1 not in used:  # 65536 is no port
             out["relay_cmd"] = relay_rule(p + 1)
         return out
     if not name:

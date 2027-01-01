@@ -68,6 +68,11 @@ class Verify(unittest.TestCase):
         qwen = Qwen("language French<asr_text>Oui.")
         self.assertEqual(final(transcript(qwen, "We.", "en"), "af_heart"), "We.")
 
+    def test_a_long_draft_the_verifier_did_not_confirm_stays_unconfirmed(self):
+        # a word or two heard in another language, and a whole instruction in the draft: they disagree
+        qwen = Qwen("language English<asr_text>We.")
+        self.assertIsNone(final(transcript(qwen, "Crée un fichier test maintenant")))
+
     def test_a_whole_sentence_in_another_language_is_kept(self):
         # a bilingual person says a sentence in English in a French conversation: Qwen's reading is what was said,
         # never this conversation's draft of it

@@ -87,6 +87,10 @@ class Tailscale(unittest.TestCase):
         self.assertEqual(out["relay_cmd"], "sudo tailscale serve --bg --https=8444 http://127.0.0.1:30091")
         self.assertEqual((out["cmd"], out["public"], out["url_public"], out["https"], out["name"]), (None, [], False, True, NAME))
 
+    def test_no_relay_command_past_the_last_port(self):
+        out = ts(served=serve((65535, "http://127.0.0.1:30090")))
+        self.assertEqual(out["relay_cmd"], None)  # 65536 is no port
+
     def test_port_443_needs_no_port_in_the_address(self):
         out = ts(served=serve((443, "http://localhost:30090")))
         self.assertEqual(out["url"], f"https://{NAME}/")

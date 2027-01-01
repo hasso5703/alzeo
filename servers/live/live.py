@@ -202,7 +202,10 @@ class Room(Conduct):
         trace(**row)
 
     async def say(self, k, **data):
-        self.trace_row(dir="out", k=k, **{x: (v[:240] if isinstance(v, str) else v) for x, v in data.items() if x in TRACED})
+        kept = {x: (v[:240] if isinstance(v, str) else v) for x, v in data.items() if x in TRACED}
+        if k == "permission":
+            kept.pop("text", None)  # the request itself (a file's content, a command): shown on screen, never kept
+        self.trace_row(dir="out", k=k, **kept)
         if not self.dead:
             with contextlib.suppress(ConnectionError):
                 # A late result for a cough must not clear the following

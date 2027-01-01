@@ -339,10 +339,11 @@ async def answer(h, full, real, label, metric=None):
 
 def decide(label, p, working):
     """What the code does with the relay's letter. The relay saw the whole session, so its letter is taken as read;
-    two guards only: without a letter (the model could not be asked) work is never lost, and an addition with nothing
-    running is a new task. Any other threshold has to win on the bench first (banc/seuils.py)."""
+    two guards only: without a letter (the model could not be asked) nothing is done on a guess, the person is asked
+    to say it again (AGAIN), and an addition with nothing running is a new task. Any other threshold has to win on the
+    bench first (banc-relais.py)."""
     if label is None:
-        return "ADD" if working else "WORK"
+        return "AGAIN"
     if label == "ADD" and not working:
         return "WORK"
     return label

@@ -501,7 +501,7 @@ class DispatchTests(LiveCase):
     def test_status_and_info_hide_another_owners_session(self):
         self.activate("alice")
         # since when, and nothing of the session itself (no id, no voice): another browser cannot join it
-        busy = {"stage": "in_use", "active": True, "since": 0}
+        busy = {"stage": "in_use", "active": True, "since": 0, "started": 0}
         self.assertEqual(self.live.dispatch({"op": "status"}, "bob"), busy)
         account = types.SimpleNamespace(pw_name="me")
         with mock.patch.object(panel.pwd, "getpwuid", return_value=account):
@@ -518,23 +518,25 @@ class DispatchTests(LiveCase):
         self.live.since = 1798745400.7
         with mock.patch.object(panel.live_transport, "call", return_value={"attached": False, "busy": True, "x": 1}) as call:
             seen = self.live.dispatch({"op": "status"}, "bob")
-        self.assertEqual(seen, {"stage": "in_use", "active": True, "since": 1798745400, "away": True, "busy": True})
+        self.assertEqual(seen, {"stage": "in_use", "active": True, "since": 1798745400, "started": 1798745400700,
+                                "away": True, "busy": True})
         call.assert_called_once_with(SOCK, "status")
         with mock.patch.object(panel.live_transport, "call", side_effect=OSError("gone")):
             self.assertEqual(self.live.dispatch({"op": "status"}, "bob"),
-                             {"stage": "in_use", "active": True, "since": 1798745400})
+                             {"stage": "in_use", "active": True, "since": 1798745400, "started": 1798745400700})
 
     def test_another_browser_may_end_a_session_it_does_not_own(self):
         self.activate("alice", stage="ready", path=SOCK)
         self.live.since = 1798745400.7
         self.cp.audit = mock.Mock()
-        shown = {"op": "end_other", "since": 1798745400}
+        shown = {"op": "end_other", "started": 1798745400700}
         with self.assertRaisesRegex(*refused("changed")):
             self.live.dispatch(shown, "alice")      # its owner ends it its own way
-        # only the session the page showed: one that started during the question is no one's to end
-        for since in (None, 1798745399, "1798745400"):
-            with self.subTest(since=since), self.assertRaisesRegex(*refused("changed")):
-                self.live.dispatch({"op": "end_other", "since": since}, "bob")
+        # only the session the page showed: one that started during the question is no one's to end, even within the
+        # same second (two starts of one second were one: CodeRabbit review of v1.79.0)
+        for started in (None, 1798745399700, 1798745400699, "1798745400700"):
+            with self.subTest(started=started), self.assertRaisesRegex(*refused("changed")):
+                self.live.dispatch({"op": "end_other", "started": started}, "bob")
         self.assertFalse(self.live.end_requested.is_set())
         self.assertEqual(self.live.dispatch(shown, "bob"), {"ok": True})
         self.assertTrue(self.live.end_requested.is_set() and self.live.stop_requested.is_set())
@@ -547,7 +549,7 @@ class DispatchTests(LiveCase):
         # its owner may not cancel there either: the production lane would stay stopped (code review of v1.79.0)
         self.activate("alice")
         self.live.since = 1798745400.7
-        shown = {"op": "end_other", "since": 1798745400}
+        shown = {"op": "end_other", "started": 1798745400700}
         for stage in panel.SWITCHING:
             self.live.mark(stage)
             with self.subTest(stage=stage), self.assertRaisesRegex(*refused("working")):

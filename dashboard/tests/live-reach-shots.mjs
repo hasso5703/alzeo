@@ -157,7 +157,7 @@ const CASES = [
     expect: { '*': ['le cockpit est aussi public sur Internet', `https://${TS_NAME}:8443/`, 'adresse HTTPS privée'] } },
   { name: 'in-use-elsewhere', host: 'loop', devices: ['mac', 'iphone'], why: 'a session of another browser runs, its tab lost: say so, and let this one end it',
     reach: box({ installed: false }, NOSYNC, BOX_IN), guide: false,
-    status: { stage: 'in_use', active: true, since: 1798745400, away: true, busy: false } },
+    status: { stage: 'in_use', active: true, since: 1798745400, started: 1798745400000, away: true, busy: false } },
   { name: 'secure-localhost', host: 'loop', devices: ['mac'], why: 'the page is already a secure context (localhost): Live itself',
     reach: box({ installed: false }, NOSYNC, BOX_IN), guide: false },
 ].filter(c => !ONLY.size || ONLY.has(c.name));
