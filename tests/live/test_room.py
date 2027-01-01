@@ -225,7 +225,6 @@ class SocketTurns(unittest.IsolatedAsyncioTestCase):
         import json, os, stat, tempfile
 
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": home}):
-            self.room.trace_home = False
             trace = Path(home) / "trace.jsonl"
             self.socket.send("playing")
             await wait_for(lambda: self.room.speaking)
@@ -248,6 +247,17 @@ class SocketTurns(unittest.IsolatedAsyncioTestCase):
             before = trace.read_text()
             await self.room.say("sound", id=10, tag="answer")
             self.assertEqual(trace.read_text(), before)      # turned off mid-session: nothing more
+            # on again: a task that fails with nobody awaiting it, and a logged error, are in the trace
+            (Path(home) / "trace.on").touch()
+            loop = asyncio.get_running_loop()
+            with mock.patch.object(loop, "default_exception_handler"):
+                live.trace_exception(loop, {"message": "Task exception was never retrieved", "exception": KeyError("fr")})
+            live.TraceErrors(live.logging.WARNING).handle(live.logging.makeLogRecord(
+                {"levelname": "ERROR", "levelno": 40, "msg": "agent stream broke"}))
+            tail = [json.loads(line) for line in trace.read_text().splitlines()][-2:]
+            self.assertEqual([r["dir"] for r in tail], ["crash", "log"])
+            self.assertIn("KeyError: 'fr'", tail[0]["text"])
+            self.assertEqual((tail[1]["level"], tail[1]["text"]), ("ERROR", "agent stream broke"))
         self.assertFalse(self.worker.done())
 
     async def test_confirmation_and_audio_controls_during_slow_final(self):

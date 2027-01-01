@@ -119,6 +119,41 @@ async def preheat(agent, h):
     print("warm ready", ms(t), flush=True)
 
 
+def trace(**row):
+    """The test trace, while the Live home holds trace.on: every event with its time, to see what happens when. It is
+    the person's own record, next to the history, and never holds audio or a key."""
+    home = os.environ.get("ALZEO_LIVE_HOME")
+    if not home or not os.path.exists(os.path.join(home, "trace.on")):
+        return
+    with contextlib.suppress(Exception):
+        path = os.path.join(home, "trace.jsonl")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as out:
+            out.write(json.dumps({"t": round(time.time(), 3), **row}, ensure_ascii=False, default=str) + "\n")
+            if out.tell() > 32 << 20:
+                os.replace(path, path + ".1")
+
+
+class TraceErrors(logging.Handler):
+    """The dialog worker's stderr goes nowhere: while the trace is on, its warnings and errors are written to it."""
+
+    def emit(self, record):
+        with contextlib.suppress(Exception):
+            trace(dir="log", level=record.levelname, text=self.format(record)[-4000:])
+
+
+def trace_exception(loop, context):
+    """A task that failed with nobody awaiting it: written to the trace, then reported as asyncio does."""
+    error = context.get("exception")
+    text = context.get("message", "")
+    if error is not None:
+        import traceback
+
+        text += "\n" + "".join(traceback.format_exception(error))[-4000:]
+    trace(dir="crash", text=text)
+    loop.default_exception_handler(context)
+
+
 # what the test trace keeps of an event: never audio, a key or a file's content
 TRACED = {"id", "text", "draft", "role", "tag", "serial", "tts", "total", "listening", "stats", "piece", "running",
           "queued", "voice", "value", "name", "label", "ref", "ok", "code", "state", "busy", "unconfirmed", "play",
@@ -163,19 +198,7 @@ class Room(Conduct):
         self.echo_frames = 0
 
     def trace_row(self, **row):
-        """The test trace, while the Live home holds trace.on: every event with its time, to see what happens when."""
-        home = getattr(self, "trace_home", False)
-        if home is False:
-            home = self.trace_home = Path(os.environ["ALZEO_LIVE_HOME"]) if os.environ.get("ALZEO_LIVE_HOME") else None
-        if home is None or not (home / "trace.on").exists():
-            return
-        with contextlib.suppress(Exception):
-            path = home / "trace.jsonl"
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as out:
-                out.write(json.dumps({"t": round(time.time(), 3), **row}, ensure_ascii=False, default=str) + "\n")
-                if out.tell() > 32 << 20:
-                    os.replace(path, home / "trace.jsonl.1")
+        trace(**row)
 
     async def say(self, k, **data):
         self.trace_row(dir="out", k=k, **{x: (v[:240] if isinstance(v, str) else v) for x, v in data.items() if x in TRACED})
@@ -582,6 +605,9 @@ async def serve():
     # Access logging would retain request context. No microphone or model
     # content belongs in a service log. The supervisor reports the failed stage.
     logging.getLogger("aiohttp.server").disabled = True
+    errors = TraceErrors(logging.WARNING)
+    logging.getLogger().addHandler(errors)
+    a.get_running_loop().set_exception_handler(trace_exception)
     agent = Agent()
     selected = os.environ["ALZEO_LIVE_VOICE"]
     line = Channel(RELEASE.parent, selected)
