@@ -250,6 +250,7 @@ class Recall(unittest.IsolatedAsyncioTestCase):
             last_audio=None,
             recent_side=[],
             h=None,
+            state_card=lambda: "Working: no, nothing is running now.",
         )
         with (
             mock.patch.dict(sys.modules, {"spoken": spoken, "side": side}),
@@ -259,6 +260,8 @@ class Recall(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual(await front.reply(room, "REMEMBER", "Previous color?"), "indigo")
         first, second = [args.args[1] for args in speak.await_args_list]
+        for facts in (first, second):  # the state card comes first, then the excerpts
+            self.assertTrue(facts.startswith("Working: no, nothing is running now.\n"), facts[:80])
         self.assertNotIn("indigo", first)
         self.assertIn("indigo", second)
         self.assertIn("Previous answer: teal", second)
@@ -363,14 +366,24 @@ OBS = {
 }
 
 
-def patched(language, label="QUESTION", spoken_text=None):
+# The language line the voice prompts end with (spoken.SPEAK, else the profile's name).
+SPEAK = {
+    "fr": "Answer in natural spoken French and address the person as «tu».",
+    "en": "Answer in natural spoken English.",
+    "es": "Answer in natural spoken Spanish.",
+    "it": "Answer in natural spoken Italian.",
+    "pt": "Answer in natural spoken Brazilian Portuguese.",
+    "hi": "Answer in natural spoken Hindi.",
+}
+
+
+def patched(language, spoken_text=None, alpha=True):
+    """The session language, the key, and the raw few-shot voice (spoken.answer) answering spoken_text; without the
+    verified letters (alpha None), the chat voice answers alone."""
     stack = ExitStack()
     stack.enter_context(mock.patch.object(side.sl, "lang", return_value=language))
     stack.enter_context(mock.patch.object(side, "key", return_value="k" * 16))
-    stack.enter_context(
-        mock.patch.object(side.decider, "label", mock.AsyncMock(return_value=label))
-    )
-
+    stack.enter_context(mock.patch.object(side.decider, "alpha", {1: "A"} if alpha else None))
     stack.enter_context(
         mock.patch.object(side.spoken, "answer", mock.AsyncMock(return_value=spoken_text))
     )
@@ -379,17 +392,18 @@ def patched(language, label="QUESTION", spoken_text=None):
 
 class SpokenSentinel(unittest.IsolatedAsyncioTestCase):
     async def test_english_question_never_speaks_sentinel(self):
-        host = Host("INCONNU")
-        with patched("en", "QUESTION", "INCONNU"):
-            result = await side.route(host, "Is the page online yet?", dict(OBS))
+        host = Host("UNKNOWN")
+        with patched("en", "UNKNOWN"):
+            result = await side.compose(host, "Is the page online yet?", dict(OBS), "QUESTION")
         self.assertEqual(result, ("INCONNU", ""))
-        self.assertNotIn("INCONNU", host.system())
-        self.assertIn(briefing.speak_in("en"), host.system())
+        self.assertEqual(host.system(), side.VOICE + " " + SPEAK["en"])
+        for sentinel in ("UNKNOWN", "INCONNU"):
+            self.assertNotIn(sentinel, host.system())
 
     async def test_english_question_keeps_real_answer(self):
-        with patched("en", "QUESTION", "INCONNU"):
-            result = await side.route(
-                Host("The page is not online yet."), "Is it online?", dict(OBS)
+        with patched("en", "INCONNU"):
+            result = await side.compose(
+                Host("The page is not online yet."), "Is it online?", dict(OBS), "QUESTION"
             )
         self.assertEqual(result, ("QUESTION", "The page is not online yet."))
 
@@ -402,32 +416,44 @@ class SpokenSentinel(unittest.IsolatedAsyncioTestCase):
             "UNKNOWN: no matching fact",
             "INCONNU : non vérifié",
         ):
-            with self.subTest(variant=variant), patched("en", "MEM", variant):
-                self.assertEqual(
-                    await side.route(Host(variant), "What did it find?", dict(OBS)),
-                    ("INCONNU", ""),
-                )
+            for alpha in (True, False):  # the few-shot voice first, or the chat voice alone
+                with self.subTest(variant=variant, alpha=alpha), patched("en", variant, alpha):
+                    self.assertEqual(
+                        await side.compose(Host(variant), "What did it find?", dict(OBS), "MEM"),
+                        ("INCONNU", ""),
+                    )
 
     async def test_prompts_per_role(self):
-        profile, host = briefing.answers["en"], Host("ok")
+        host = Host("ok")
         with patched("en"):
             await side.query(host, side.MEM, "facts", "q")
-            self.assertEqual(host.system(), profile.intro)
+            self.assertEqual(host.system(), side.MEM + " " + SPEAK["en"])
             await side.query(host, side.VOICE, "facts", "q")
-            self.assertEqual(host.system(), profile.voice)
+            self.assertEqual(host.system(), side.VOICE + " " + SPEAK["en"])
+            self.assertEqual(host.payloads[-1]["messages"][1]["content"], "facts\nLatest message: q")
+            await side.query(host, "Another prompt.", "facts", "q")
+            self.assertEqual(host.system(), "Another prompt.")  # only the voice prompts get a language line
 
-    def test_voice_prompt_has_no_sentinel_in_every_language(self):
-        for lang, profile in briefing.answers.items():
-            with self.subTest(lang=lang):
-                self.assertIn("INCONNU", profile.intro)
-                self.assertNotIn("INCONNU", profile.voice)
+    async def test_voice_prompt_has_no_sentinel_in_every_language(self):
+        # one English prompt for every language: only the memory voice answers UNKNOWN when the excerpts lack it
+        self.assertEqual(set(SPEAK), set(side.sl.PROFILES))
+        for lang, speak in SPEAK.items():
+            with self.subTest(lang=lang), patched(lang):
+                host = Host("ok")
+                await side.query(host, side.MEM, "facts", "q")
+                self.assertIn("answer only UNKNOWN", host.system())
+                self.assertTrue(host.system().endswith(" " + speak))
+                await side.query(host, side.VOICE, "facts", "q")
+                self.assertTrue(host.system().endswith(" " + speak))
+                for sentinel in ("UNKNOWN", "INCONNU"):
+                    self.assertNotIn(sentinel, host.system())
 
-    async def test_french_question_unchanged(self):
+    async def test_french_question_uses_the_english_voice_in_french(self):
         host = Host("Je ne sais pas encore.")
-        with patched("fr", "QUESTION", "INCONNU"):
-            result = await side.route(host, "La page est en ligne ?", dict(OBS))
+        with patched("fr", "INCONNU"):
+            result = await side.compose(host, "La page est en ligne ?", dict(OBS), "QUESTION")
         self.assertEqual(result, ("QUESTION", "Je ne sais pas encore."))
-        self.assertEqual(host.system(), side.VOICE)
+        self.assertEqual(host.system(), side.VOICE + " " + SPEAK["fr"])
 
 
 if __name__ == "__main__":

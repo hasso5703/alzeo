@@ -89,7 +89,7 @@ async def preheat(agent, h):
         if not ready:
             raise RuntimeError("Voice decisions unavailable")
         if ready:
-            import front
+            import router
 
             await cues.allow_audio(h, "Read the project notes and summarize them.")
             for who, text in [
@@ -97,7 +97,7 @@ async def preheat(agent, h):
                 ("ff_siwis", "Qui te parle et quel est ton rôle ?"),
             ]:
                 with sl.use(who):
-                    await front.choose(h, text)
+                    await router.route(h, text, router.IDLE)
                     await spoken.answer(h, "", text)
         print("fast choice", ready, flush=True)
 

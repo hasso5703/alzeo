@@ -1,8 +1,8 @@
 """What Live reads in code before any model, and what it does with it, offline.
 
 Only a name at the very start is read in code: "OpenCode, ..." reaches the agent as said, "Relais, ..." is answered by
-the quick voice and never starts work; anything else is for the classifiers. A hesitation, or "ouais" while the work
-runs, gets no made-up answer; the quick voice's memory keeps what it said and what the agent received.
+the quick voice and never starts work; anything else is for the router. A hesitation, or "ouais" while the work runs,
+gets no made-up answer; the quick voice's memory keeps what it said and what the agent received.
 """
 
 import asyncio
@@ -113,6 +113,23 @@ async def idle_session(self, scenario):
         await asyncio.gather(worker, *room.sides, return_exceptions=True)
 
 
+def router(*labels, seen=None):
+    """router.route as the model reads the sentences: these labels in turn (one label: for every sentence)."""
+    labels = list(labels)
+
+    async def route(h, text, state):
+        if seen is not None:
+            seen.append(text)
+        return (labels.pop(0) if len(labels) > 1 else labels[0]), 0.99
+
+    return mock.patch.object(conduct.router, "route", route)
+
+
+def never(what):
+    """A stand-in that must not be reached."""
+    return mock.AsyncMock(side_effect=AssertionError(what))
+
+
 class Routing(unittest.TestCase):
     session = base.ConductRoutingTest.session
     both = base.ConductRoutingTest.both
@@ -123,23 +140,18 @@ class Routing(unittest.TestCase):
 
     def test_opencode_named_while_it_works_gets_the_sentence_as_said(self):
         async def scenario(room, p):
-            seen = []
-
-            async def router(h, text, obs, metric=None):  # a router that would answer it itself
-                seen.append(obs.get("agent"))
-                return "QUESTION", "Une réponse du relais."
-
-            with mock.patch.object(conduct.side, "route", router):
+            # a router that would answer it itself; the voice must not compose anything for it
+            with router("TALK"), mock.patch.object(conduct.side, "compose", never("composed")):
                 sid = room.seq + 1
                 await room.submit(AGENT[sl.lang()], {})
                 await settle()
             self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()]])
             self.assertEqual(receipts(room, sid)[-1], "Pris en charge")
-            self.assertEqual(seen, [True])
-            # the test trace says how it went: named for the agent while it works, then read by the router
-            self.assertIn({"dir": "route", "id": sid, "front": None, "to": "agent", "busy": True}, room.traced)
-            self.assertIn({"dir": "side", "id": sid, "label": "QUESTION", "kind": "STEER", "to": "agent"}, room.traced)
-            self.assertNotIn("Une réponse du relais.", spoken(room))
+            # the test trace says how it went: read by the router, named for the agent while it works, sent as said
+            self.assertIn({"dir": "front", "id": sid, "letter": "TALK", "p": 0.99, "hint": "TALK"}, room.traced)
+            self.assertIn({"dir": "route", "id": sid, "front": "ADD", "to": "agent", "busy": True}, room.traced)
+            self.assertIn({"dir": "side", "id": sid, "label": "STEER", "kind": "STEER", "to": "agent"}, room.traced)
+            self.assertEqual(spoken(room), [])
 
         self.both(scenario)
 
@@ -163,33 +175,48 @@ class Routing(unittest.TestCase):
         self.both(scenario)
 
         async def quiet(room, p):
-            async def router(h, text, obs, metric=None):
-                return "MUET", ""
-
-            with mock.patch.object(conduct.side, "route", router):
+            with router("MUTE"):
                 await room.submit({"fr": "OpenCode, tais-toi.", "en": "OpenCode, be quiet."}[sl.lang()], {})
                 await settle()
             self.assertFalse(room.want)
             self.assertEqual(room.ag.steered, [])
+            self.assertTrue(room.job.running)
 
         self.both(quiet)
 
+        async def stop(room, p):  # a stop the router hears, in words the code does not know
+            job = room.job
+            with router("STOP"):
+                await room.submit({"fr": "OpenCode, laisse tomber.", "en": "OpenCode, never mind."}[sl.lang()], {})
+                await settle()
+            self.assertEqual(room.ag.stopped, 1)
+            self.assertTrue(job.aborted)
+            self.assertEqual(room.ag.steered, [])
+
+        self.both(stop)
+
     def test_relay_named_while_opencode_works_never_reaches_it(self):
         async def scenario(room, p):
-            seen = []
-
-            async def router(h, text, obs, metric=None):  # a router that would pass it on
-                seen.append(obs.get("relay"))
-                return "STEER", ""
-
-            with mock.patch.object(conduct.side, "route", router):
+            for label in ("ADD", "WORK"):  # a router that would pass it on, or queue it
+                with router(label), mock.patch.object(conduct.side, "compose", never("composed")):
+                    sid = room.seq + 1
+                    await room.submit(RELAY[sl.lang()], {})
+                    await settle()
+                self.assertEqual(receipts(room, sid), ["Rien lancé"])
+                # work said to the relay is never passed on, and the person is told how to have it done
+                self.assertEqual(spoken(room), [NOT_SENT])
+            self.assertEqual(room.ag.steered, [])
+            self.assertEqual(room.ag.asked, [p["task"]])
+            self.assertTrue(room.pending.empty())
+            self.assertTrue(room.job.running)
+            # a question to the relay is answered by the voice, which knows it was named
+            with router("TALK"):
                 await room.submit(RELAY[sl.lang()], {})
                 await settle()
+            text, obs = base.ROUTED[-1]
+            self.assertEqual((text, obs["front"], obs["relay"], obs["agent"]), (RELAY[sl.lang()], "QUESTION", True, False))
+            self.assertEqual(spoken(room), [p["answer"]])
             self.assertEqual(room.ag.steered, [])
-            self.assertEqual(seen, [True])
-            # work said to the relay is never passed on, and the person is told how to have it done
-            self.assertEqual(spoken(room).count(NOT_SENT), 1)
-            self.assertTrue(room.job.running)
 
         self.both(scenario)
 
@@ -197,13 +224,10 @@ class Routing(unittest.TestCase):
         async def scenario(room, p):
             for hint, reply, said in (
                 ("WORK", "jamais dit", NOT_SENT),
-                ("CHAT", None, UNSURE),
-                ("CHAT", "Je réponds moi-même.", "Je réponds moi-même."),
+                ("TALK", None, UNSURE),
+                ("TALK", "Je réponds moi-même.", "Je réponds moi-même."),
             ):
-                with (
-                    mock.patch.object(conduct.front, "choose", mock.AsyncMock(return_value=(hint, 0.99))),
-                    mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value=reply)),
-                ):
+                with router(hint), mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value=reply)):
                     sid = room.seq + 1
                     await room.submit(RELAY[sl.lang()], {})
                     await settle()
@@ -218,10 +242,7 @@ class Routing(unittest.TestCase):
     def test_opencode_named_when_idle_goes_to_it_even_as_chat(self):
         async def scenario(room, p):
             reply = mock.AsyncMock(return_value="Une réponse de la voix.")
-            with (
-                mock.patch.object(conduct.front, "choose", mock.AsyncMock(return_value=("CHAT", 0.99))),
-                mock.patch.object(conduct.front, "reply", reply),
-            ):
+            with router("TALK"), mock.patch.object(conduct.front, "reply", reply):
                 await room.submit(AGENT[sl.lang()], {})
                 await settle()
             self.assertEqual(len(room.ag.asked), 1)
@@ -232,8 +253,8 @@ class Routing(unittest.TestCase):
 
     def test_a_hesitation_or_an_acknowledgement_gets_no_answer(self):
         async def scenario(room, p):
-            router = mock.AsyncMock(side_effect=AssertionError("classified"))
-            with mock.patch.object(conduct.side, "route", router):
+            route = never("classified")
+            with mock.patch.object(conduct.router, "route", route):
                 for text in ("Hmm.", ACK[sl.lang()]):
                     turn = room.seq
                     await room.submit(text, {})
@@ -241,7 +262,7 @@ class Routing(unittest.TestCase):
                     self.assertEqual(room.seq, turn, "a hesitation took the turn")
                     self.assertEqual(room.events[-1], ("ignored", {}))
             self.assertEqual((room.ag.steered, spoken(room)), ([], []))
-            router.assert_not_called()
+            route.assert_not_called()
 
         self.both(scenario)
 
@@ -253,11 +274,7 @@ class Routing(unittest.TestCase):
                 await gate.wait()
                 return "Trois fichiers."
 
-            with (
-                mock.patch.object(conduct.front, "choose", mock.AsyncMock(return_value=("CHAT", 0.99))),
-                mock.patch.object(conduct.front, "destination", lambda k, p_: k),
-                mock.patch.object(conduct.front, "reply", reply),
-            ):
+            with router("TALK"), mock.patch.object(conduct.front, "reply", reply):
                 await room.submit("Combien de fichiers ?", {})
                 await settle()
                 await room.submit("Euh...", {})
@@ -270,15 +287,14 @@ class Routing(unittest.TestCase):
 
     def test_a_one_word_question_is_answered(self):
         async def scenario(room, p):
-            choose = mock.AsyncMock(return_value=("CHAT", 0.99))
+            seen = []
             with (
-                mock.patch.object(conduct.front, "choose", choose),
-                mock.patch.object(conduct.front, "destination", lambda k, p_: k),
+                router("RECALL", seen=seen),
                 mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value="Je disais : trois fichiers.")),
             ):
                 await room.submit("Hein ?", {})
                 await settle()
-            choose.assert_awaited()
+            self.assertEqual(seen, ["Hein ?"])
             self.assertIn("Je disais : trois fichiers.", spoken(room))
 
         self.both_idle(scenario)
@@ -286,12 +302,7 @@ class Routing(unittest.TestCase):
     def test_a_yes_answers_the_relay_or_the_task_before(self):
         async def scenario(room, p):
             seen = []
-
-            async def router(h, text, obs, metric=None):
-                seen.append(text)
-                return "STEER", ""
-
-            with mock.patch.object(conduct.side, "route", router):
+            with router("ADD", seen=seen):
                 # the relay's question, in its answer to the turn before
                 room.remember("Tu fais quoi ?", "Je regarde. Tu veux le détail ?")
                 await room.submit(ACK[sl.lang()], {})
@@ -305,39 +316,59 @@ class Routing(unittest.TestCase):
 
         self.both(scenario)
 
+    def test_the_router_is_told_the_question_a_yes_answers(self):
+        # the rules read a bare yes as an answer only when the state line says "you just asked"; without it, nothing
+        async def scenario(room, p):
+            states = []
+
+            async def route(h, text, state):
+                states.append(state)
+                return "ADD", 0.99
+
+            with mock.patch.object(conduct.router, "route", route):
+                room.remember("Tu fais quoi ?", "Je regarde. Tu veux le détail ?")
+                await room.submit(ACK[sl.lang()], {})
+                await settle()
+            self.assertEqual(len(states), 1)
+            self.assertIn("; you just asked: ", states[0])
+            self.assertIn("Tu veux le détail ?", states[0])
+
+        self.both(scenario)
+
     def test_a_question_mark_in_a_link_or_an_older_question_asks_nothing(self):
         async def scenario(room, p):
-            router = mock.AsyncMock(side_effect=AssertionError("classified"))
-            with mock.patch.object(conduct.side, "route", router):
+            route = never("classified")
+            with mock.patch.object(conduct.router, "route", route):
                 room.job.visible = "Je lis https://example.org/page?debug=1 en ce moment"
                 room.remember("Tu fais quoi ?", "Je regarde. Tu veux le détail ?")
                 room.asked_seq = room.seq - 1   # a turn went by since that question
                 room.last_visible, room.last_visible_seq = "On ajoute des tests ?", room.seq - 1
                 await room.submit(ACK[sl.lang()], {})
                 await settle()
-            router.assert_not_called()
+            route.assert_not_called()
             self.assertEqual(room.events[-1], ("ignored", {}))
 
         self.both(scenario)
 
     def test_a_named_stop_follows_the_classifier(self):
         # "OpenCode, arrête de toucher au CSS" is a precision for the work, "OpenCode, arrête ce que tu fais" a stop:
-        # the classifier reads which, the code does not guess it from the words
+        # the router reads which, the code does not guess it from the words
         async def scenario(room, p):
-            labels = iter(["STEER", "ARRET"])
-
-            async def router(h, text, obs, metric=None):
-                return next(labels), ""
-
+            job = room.job
             long = {"fr": "OpenCode, arrête de toucher au CSS.", "en": "OpenCode, stop touching the CSS."}[sl.lang()]
-            with mock.patch.object(conduct.side, "route", router):
+            with router("ADD", "STOP"):
                 await room.submit(long, {})
                 await settle()
                 self.assertEqual([text for text, _ in room.ag.steered], [long])
-                self.assertIsNone(room.confirm)
+                self.assertEqual(room.ag.stopped, 0)
+                self.assertTrue(job.running)
+                sid = room.seq + 1
                 await room.submit({"fr": "OpenCode, arrête ce que tu fais.", "en": "OpenCode, stop what you're doing."}[sl.lang()], {})
                 await settle()
-            self.assertIsNotNone(room.confirm, "a named stop asks to confirm")
+            # a named stop is done at once, without a question
+            self.assertEqual(room.ag.stopped, 1)
+            self.assertTrue(job.aborted)
+            self.assertEqual([d["text"] for k, d in room.events if k == "part" and d["id"] == sid], ["D’accord, j’arrête."])
 
         self.both(scenario)
 
@@ -360,16 +391,26 @@ class Routing(unittest.TestCase):
         self.both(scenario)
 
     def test_a_sentence_named_for_opencode_survives_a_router_failure(self):
-        async def scenario(room, p):
-            router = mock.AsyncMock(side_effect=ValueError("voice mode"))
-            with mock.patch.object(conduct.side, "route", router):
+        # the model cannot be read (an error, or a token outside the letters): the sentence still reaches OpenCode as
+        # said, and an unnamed one too, while it works or not: work is never lost on doubt
+        failing = mock.patch.object(conduct.router.decider, "infer", mock.AsyncMock(side_effect=ValueError("decision")))
+
+        async def working(room, p):
+            with failing:
                 await room.submit(AGENT[sl.lang()], {})
                 await settle()
-            self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()]])
+                await room.submit(p["fix"], {})
+                await settle()
+            self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()], p["fix"]])
 
-        self.both(scenario)
+        async def idle(room, p):
+            with failing:
+                await room.submit(AGENT[sl.lang()], {})
+                await settle()
+            self.assertEqual(room.ag.asked, [AGENT[sl.lang()]])
 
-        self.both(scenario)
+        self.both(working)
+        self.both_idle(idle)
 
     def test_a_named_yes_during_a_permission_is_told_to_use_the_screen(self):
         async def scenario(room, p):
@@ -384,12 +425,12 @@ class Routing(unittest.TestCase):
 
     def test_a_hesitation_when_idle_reaches_no_model(self):
         async def scenario(room, p):
-            choose = mock.AsyncMock(side_effect=AssertionError("classified"))
-            with mock.patch.object(conduct.front, "choose", choose):
+            route = never("classified")
+            with mock.patch.object(conduct.router, "route", route):
                 await room.submit("Euh...", {})
                 await settle()
             self.assertEqual((room.ag.asked, spoken(room)), ([], []))
-            choose.assert_not_called()
+            route.assert_not_called()
 
         self.both_idle(scenario)
 
@@ -397,12 +438,7 @@ class Routing(unittest.TestCase):
         async def scenario(room, p):
             room.job.visible = "J’ajoute aussi le pied de page ?"
             seen = []
-
-            async def router(h, text, obs, metric=None):
-                seen.append(text)
-                return "STEER", ""
-
-            with mock.patch.object(conduct.side, "route", router):
+            with router("ADD", seen=seen):
                 await room.submit(ACK[sl.lang()], {})
                 await settle()
             self.assertEqual(seen, [ACK[sl.lang()]])
@@ -410,14 +446,28 @@ class Routing(unittest.TestCase):
 
         self.both(scenario)
 
-    def test_a_hesitation_keeps_the_stop_question_open(self):
+    def test_a_hesitation_keeps_the_unfinished_sentence_waiting(self):
+        # "Euh..." after a sentence cut before its end takes no turn: the fragment still waits, and the rest joins it
         async def scenario(room, p):
-            room.confirm = pending = (room.job, time.monotonic() + 14)
-            await room.submit("Euh...", {})
-            await settle()
-            self.assertIs(room.confirm, pending)
+            gate = asyncio.Event()
+            with base.waiting_for_the_rest(room, gate):
+                await room.submit(p["start"], {})
+                await settle()
+                pending, turn = room.held, room.seq
+                self.assertIsNotNone(pending)
+                await room.submit("Euh...", {})
+                await settle()
+                self.assertIs(room.held, pending)
+                self.assertEqual(room.seq, turn)
+                await room.submit(base.REST[sl.lang()], {})
+                await settle()
+                gate.set()
+                await settle()
+            self.assertEqual([text for text, _ in room.ag.steered], [p["joined"]])
+            self.assertIsNone(room.held)
 
-        self.both(scenario)
+        with base.phrases(**base.FRAGMENT):
+            self.both(scenario)
 
 
 class Timing(unittest.TestCase):
@@ -453,11 +503,7 @@ class Memory(unittest.TestCase):
                     await gate.wait()
                 return "Réponse à " + text
 
-            with (
-                mock.patch.object(conduct.front, "choose", mock.AsyncMock(return_value=("CHAT", 0.99))),
-                mock.patch.object(conduct.front, "destination", lambda k, p_: k),
-                mock.patch.object(conduct.front, "reply", reply),
-            ):
+            with router("TALK"), mock.patch.object(conduct.front, "reply", reply):
                 await room.submit("Première question ?", {})
                 await settle()
                 await room.submit("Deuxième question ?", {})
@@ -475,14 +521,10 @@ class Memory(unittest.TestCase):
     def test_the_relay_knows_what_opencode_received(self):
         async def scenario(room, p):
             story = "Il était une fois un petit robot."
-            with (
-                mock.patch.object(conduct.front, "choose", mock.AsyncMock(return_value=("CHAT", 0.99))),
-                mock.patch.object(conduct.front, "destination", lambda k, p_: k),
-                mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value=story)),
-            ):
+            with router("TALK"), mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value=story)):
                 await room.submit("Raconte-moi une histoire.", {})
                 await settle()
-            with mock.patch.object(conduct.front, "choose", mock.AsyncMock(return_value=("WORK", 0.99))):
+            with router("WORK"):
                 await room.submit("Une autre histoire.", {})
                 await settle()
             self.assertIn(story, room.ag.asked[-1])

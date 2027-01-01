@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.79.0 (2027-01-01): Alzeo Live from a phone or a laptop, with two voices you can name
+## v1.79.0 (2027-01-01): Alzeo Live from a phone or a laptop, as one assistant that understands you better
 
 ### Open Live where the microphone works
 
@@ -37,30 +37,49 @@ tells an unreadable Tailscale state from a stopped one, ignores Serve rules
 left under a former machine name, and says when any Serve rule makes the
 cockpit public.
 
-### Name the voice you talk to
+### One assistant that understands more of what you say
 
-Live answers with two voices on the same Nano: OpenCode, which acts, and a
-relay, which answers quickly and does nothing. A sentence that starts with
-“OpenCode” now always goes to OpenCode. One that starts with “Relay” (“Relais”
-in French), or that asks not to pass it on, stays with the relay, which answers
-itself and sends nothing to OpenCode; work said to it gets the reply that it is
-not passed on, and how to give it to OpenCode. “Relay, tell OpenCode…” or
-“Relais, transmets-le-lui” goes to OpenCode, and “OpenCode, stop the task” or
-“OpenCode, be quiet” still stops or silences. Other sentences are routed as
-before. When Live cannot tell whom a sentence is for, it says how to name the
-voice.
+Live now speaks as one assistant, in the first person, whichever part of it
+answers. It explains how it works (a quick voice answers while an agent,
+OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
 
+- One classifier on the Nano reads each sentence with what Live is doing, in
+  every language Live speaks: a question it answers itself, a new task, an
+  addition to the running task, a status question, a stop, a sentence not
+  finished yet, or nothing to act on. It replaces three stacked ones.
+- **Stop means stop.** “Stop”, “arrête” or “never mind” while Live speaks or
+  works stops everything at once, without a confirmation question: the voice,
+  the running task and the tasks waiting after it. Live says so. What is
+  already done stays, and asking again starts over. “Stop adding stars” still
+  changes the task instead.
+- **Hesitations are waited for.** A sentence cut by a pause (“So… I'd like
+  you to…”) is not sent: Live joins it to what you say next. A “hmm” or a
+  “yeah” alone gets no answer and starts nothing.
+- **Acknowledgements that echo you.** A new task or an addition is
+  acknowledged once it is received, with an echo of how you ended (“…you
+  see?”: “Yes, I see, I'll take it into account.”), varied, in English,
+  French, Spanish, Italian, Portuguese and Hindi.
+- **Answers from what is true now.** Status answers come from a state card Live
+  keeps: the time, the running task, the additions received, what finished or
+  stopped. Live says when it does not know how long something will take, and
+  that a task already finished cannot be stopped.
+- **Shorter spoken results.** A long result is read up to two sentences, and
+  the rest stays on screen. Links, file paths, hashes and identifiers are never
+  read out.
+- A sentence that starts with “OpenCode” goes to OpenCode as said. One that
+  starts with “Relay” (“Relais” in French) is answered without starting work.
 - OpenCode knows that the recent exchanges above a request are added by Live,
-  not typed by you, and that it has seen them. The relay knows what OpenCode
-  received and keeps what it said aloud.
-- The relay no longer answers in OpenCode's name or promises what it does not
-  control.
-- A hesitation (“hmm”, “um”), or “yeah” while OpenCode works, gets no made-up
-  answer. A “yes” still answers a question that is waiting.
-- Errors say what happened instead of asking you to rephrase.
-- In the default folder, OpenCode knows its working folder, today's date and
-  where Alzeo's code is.
-- Spoken replies no longer read out hashes, identifiers or whole file paths.
+  not typed by you, and that it has seen them.
+- The voice's instructions are written once, in English, with examples in the
+  language you speak. Errors say what happened instead of asking you to
+  rephrase. In the default folder, OpenCode knows its working folder, today's
+  date and where Alzeo's code is.
+
+### A dark Live screen
+
+Live has a near-black screen with one violet accent, without the mark before
+its name, and a slightly smaller orb that leaves the conversation more room.
+A finished step reads “done” or “failed”.
 
 ### Mute your microphone
 

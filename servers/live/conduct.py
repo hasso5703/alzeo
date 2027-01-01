@@ -10,7 +10,7 @@ from memory import Memory, TOOLS, clip, safe, brief_content, tool_label, norm
 from voiceaudio import action
 from literal import literal
 from voiceagent import ms
-import side, front
+import side, front, router
 import address
 from cues import Cues, THINK_AFTER
 
@@ -19,12 +19,33 @@ from cues import Cues, THINK_AFTER
 NOT_SENT = "Avec « relais », je réponds sans rien lancer. Redis-le sans « relais » pour que je le fasse."
 
 
-def assent(txt):
-    """Recognize a bare response to a pending prompt, never a new command.
+HOLD_S = 3.5  # how long an unfinished sentence waits for the rest before the model reads it again as a whole
+URL = re.compile(r"(?:https?://|www\.)\S+?(?=[.,;:!?»)]*(?:\s|$))", re.I)
+PATH = re.compile(r"(?<![\w.])(?:~|/(?:home|tmp|etc|usr|var|mnt|opt|root|srv))(?:/[^\s/«»\"'`]+)+")
 
-    Only an exact YES can confirm a stop. A softer answer asks again. Avoid
-    prefix checks: 'yes, use blue' still has to reach the running agent.
-    """
+
+def speakable(txt):
+    """A link is not spelled aloud and a path is said by its last name only: the screen shows them (a closed rule)."""
+    # "le lien https://…" becomes "le lien, à l’écran"; a bare link, "le lien affiché"
+    out = re.sub(r"\b(lien|link|enlace|collegamento|लिंक)\s+" + URL.pattern, lambda m: m.group(1) + ", " + tr("à l’écran"),
+                 str(txt), flags=re.I)
+    out = URL.sub(tr("le lien affiché"), out)
+    # a path between backquotes may hold spaces ("/home/x/Alzeo Live/notes.txt"): its last name only
+    out = re.sub(r"`((?:~|/)[^`\n]*/)([^`/\n]+)`", r"\2", out)
+    def last_name(m):
+        core = m.group(0).rstrip(".,;:!?»)")
+        return core.rsplit("/", 1)[-1] + m.group(0)[len(core):]
+
+    out = PATH.sub(last_name, out).replace("`", "")
+    if out == str(txt):
+        return txt
+    passage = getattr(txt, "passage", None)
+    return Segment(out, passage) if passage is not None else out
+
+
+def assent(txt):
+    """A bare answer to a question of the agent's (a permission is never one): never a new command. Avoid prefix
+    checks: "yes, use blue" still has to reach the running agent."""
     s = norm(txt)
     return s in sl.YES[sl.lang()] or s in sl.ASSENT[sl.lang()]
 
@@ -61,33 +82,7 @@ class Job:
     references: tuple = ()
     previous: str = ""
     signalled: tuple = ()
-    generating: int = 0
-
-    def activity(self, seconds):
-        self.generating = next((k for k in (180, 120, 75, 45, 24, 10) if seconds >= k), 0)
-
-    def live_progress(self):
-        if (
-            self.phase not in ("reasoning", "preparing")
-            or not self.generating
-            or sl.lang() not in ("fr", "en")
-        ):
-            return ""
-        if self.phase == "preparing" and self.tool in ("edit", "write"):
-            if sl.lang() == "fr":
-                return "OpenCode prépare le fichier. L’enregistrement n’est pas encore confirmé."
-            return "OpenCode is still drafting the file. Saving has not been confirmed."
-        if self.generating >= 45:
-            if sl.lang() == "fr":
-                return f"Nano continue à générer. Cette étape dépasse {self.generating} secondes."
-            return f"Nano is still generating. This step has taken over {self.generating} seconds."
-        if self.generating >= 24:
-            if sl.lang() == "fr":
-                return "Nano travaille toujours sur cette étape. Pas encore de réponse à lire."
-            return "Nano is working on this step. There is no answer to read yet."
-        if sl.lang() == "fr":
-            return "OpenCode attend la réponse de Nano. La génération est en cours."
-        return "OpenCode is waiting for Nano. Generation is in progress."
+    promised: bool = False  # the person asked to be told when it ends
 
     corrections: deque = field(default_factory=lambda: deque(maxlen=4))
 
@@ -135,9 +130,6 @@ class Job:
             if act == "recherche web":
                 return tr("La recherche est toujours en cours.")
             return tr("Je travaille encore dessus, pas encore de résultat.")
-        progress = self.live_progress()
-        if progress:
-            return progress
         if self.phase == "preparing":
             action = {
                 "write": tr(
@@ -149,14 +141,12 @@ class Job:
             }.get(self.tool)
             if action:
                 return action
-        if self.phase == "reasoning" and self.last and sl.lang() in ("fr", "en"):
-            if sl.lang() == "fr":
-                return "OpenCode réfléchit à la suite. Aucun nouvel outil n’est en cours."
-            return "OpenCode is working out the next step. No tool is currently running."
+        if self.phase == "visible" and not self.current:
+            return " ".join(filter(None, (self.milestone, tr("Je rédige ma réponse."))))
         if self.milestone:
             return self.milestone + tr(" Je continue.")
         if self.phase == "reasoning" and not self.last:
-            return tr("Je réfléchis encore, je n’ai rien lancé pour l’instant.")
+            return tr("Je réfléchis à la façon de m’y prendre.")
         if self.last:
             return self.last + tr(" Je prépare la suite.")
         if self.status:
@@ -212,7 +202,10 @@ class Conduct:
         self.side_ids = set()
         self.order = a.Lock()
         self.form = None
-        self.confirm = None
+        self.held = None  # an unfinished sentence and when it ended, waiting for the rest
+        self.read_all = False  # the person asked to hear the running answer in full
+        self.last_full = ""  # the last full answer, read again on "read it all"
+        self.finished = deque(maxlen=6)  # the last tasks, done or stopped, for the router's state
         self.actions = {}
         self.recent_side = []
         self.last_hint = -100
@@ -232,7 +225,24 @@ class Conduct:
     def talking(self, sid):
         return sid == self.seq and self.want and not self.dead and not self.ws.closed
 
+    def say_part(self, sid, seg, passage, job):
+        """One sentence of the agent's message, aloud: a long message is read up to two sentences, then the screen keeps
+        the rest, unless the person asked to hear it all (decision: the assistant chooses what it reads and shows)."""
+        key = id(passage)
+        if getattr(self, "said_key", None) != key:
+            self.said_key, self.said_n, self.said_cut = key, 0, False
+        if self.said_cut:
+            return
+        if self.said_n >= 2 and not getattr(self, "read_all", False):
+            self.said_cut = True
+            self.queue_speech(sid, Segment(tr("La suite est à l’écran."), passage), job.start)
+            return
+        if re.search(r"[.!?…]\W*$", seg.strip()):
+            self.said_n += 1
+        self.queue_speech(sid, Segment(seg, passage), job.start)
+
     def queue_speech(self, sid, txt, t, tag="answer"):
+        txt = speakable(txt)
         if self.talking(sid) and txt.strip():
             if getattr(self, "trace_row", None):
                 self.trace_row(dir="queue", id=sid, tag=tag, text=str(txt)[:240])
@@ -270,8 +280,6 @@ class Conduct:
         if source < self.mode_id:
             return False
         self.mode_id = source
-        if on:
-            self.playback.unpause(source)
         if self.want == on:
             return True
         self.want = on
@@ -365,7 +373,6 @@ class Conduct:
         active = self.job if self.busy else None
         before = self.cancel
         self.cancel += 1
-        self.confirm = None
         self.done_pending = None
         self.awaiting.clear()
         if active and not active.aborted:
@@ -388,7 +395,7 @@ class Conduct:
                 v = await a.wait_for(self.ag.stop(), 4)
                 if v and v.get("interrupted"):
                     active.aborted = True
-                    msg = tr("Interruption confirmée. Les actions déjà faites restent en place.")
+                    msg = tr("D’accord, j’arrête.")
                 else:
                     msg = tr("Aucune interruption confirmée.")
             except Exception:
@@ -428,6 +435,7 @@ class Conduct:
         spoken. Only the latest exchange becomes a reference for OpenCode's next request."""
         if not answer:
             return
+        self.last_full = answer
         pair = (
             ("Question : " if sl.lang() == "fr" else "Question: ")
             + clip(safe(txt), 300)
@@ -537,35 +545,18 @@ class Conduct:
         return False
 
     async def voice_control(self, kind, sid, t):
-        # A pause can finish before the worker. If its result arrived
-        # while we were quiet, turning speech back on must keep it.
+        # Silence drops what was queued to be said (it stays on screen); speech back on plays what was deferred.
         if kind == "MUET":
             self.playback.interrupt(False)
-        if kind != "PAUSE":
-            await self.mode(kind == "VOIX", sid)
-            # A recently closed form routes speech controls here, even if a
-            # worker is still composing the reply. Give its final audio the
-            # same current turn as the normal in-task resume path.
-            if (
-                kind == "VOIX"
-                and self.want
-                and sid == self.seq
-                and self.job
-                and self.job.running
-                and self.job.cancel == self.cancel
-            ):
-                self.job.voice = sid
-            await self.receipt(sid, tr("Son actif") if self.want else tr("Silence"))
-            if self.want:
-                await self.immediate(sid, tr("Je t’écoute, le son est de retour."), t)
-                self.deliver_deferred(sid, t)
-        else:
-            # A question may have arrived between the mic cut and the decision.
-            if sid == self.seq:
-                await self.cut(preserve=True)
-                if sid == self.seq:
-                    self.playback.pause(sid)
-            await self.receipt(sid, tr("Répondu, rien lancé"))
+        await self.mode(kind == "VOIX", sid)
+        # A recently closed form routes speech controls here, even if a worker is still composing the reply. Give its
+        # final audio the same current turn as the normal in-task resume path.
+        if kind == "VOIX" and self.want and sid == self.seq and self.job and self.job.running and self.job.cancel == self.cancel:
+            self.job.voice = sid
+        await self.receipt(sid, tr("Son actif") if self.want else tr("Silence"))
+        if self.want:
+            await self.immediate(sid, tr("Je t’écoute, le son est de retour."), t)
+            self.deliver_deferred(sid, t)
         await self.final(sid)
 
     async def launch_job(self, sid, txt, t):
@@ -596,6 +587,7 @@ class Conduct:
                 + prior
             )
             self.awaiting.pop(ident, None)
+        self.read_all = False
         queued = Job(
             sid,
             txt,
@@ -645,10 +637,14 @@ class Conduct:
                 )
             elif kind == "REMEMBER":
                 # A request to recall an earlier result must never rerun the tool.
-                await self.receipt(sid, tr("Répondu, rien lancé"))
+                await self.receipt(sid, tr("Répondu"))
                 await self.immediate(
                     sid, tr("Je ne trouve pas de réponse sûre dans notre session."), t
                 )
+            elif kind == "STATUS":
+                # the state of the work, or a promise with nothing running: the code's own account, never a task
+                await self.receipt(sid, tr("Répondu"))
+                await self.immediate(sid, self.job.state() if self.job else tr("Je suis disponible, rien en cours."), t)
             elif relay:
                 # Spoken to by name, the relay answers itself: it never hands the question over.
                 await self.receipt(sid, tr("Rien lancé"))
@@ -666,9 +662,9 @@ class Conduct:
             return
         t = time.monotonic()
         # "Hmm", or "ouais" while OpenCode works: nothing to answer and nothing to pass on. Read before the turn moves
-        # on: a reply on its way, or speaking, stays this turn's and is heard (it was cut, and never spoken). A pending
-        # stop question stays open, its deadline unchanged.
+        # on: a reply on its way, or speaking, stays this turn's and is heard (it was cut, and never spoken).
         working = bool(self.job and self.job.running and self.busy and self.job.cancel == self.cancel)
+        asked = self.asked_question()  # read before this turn moves the sequence on
         approving = any(
             not c.done() for c, _ in getattr(getattr(self.ag, "approvals", None), "open", {}).values()
         )
@@ -677,93 +673,65 @@ class Conduct:
             and not self.expired_field
             and not approving
             and address.backchannel(
-                address.bare(txt), working and not self.confirm and not self.awaits_answer()
+                address.bare(txt), working and not self.awaits_answer()
             )
         ):
             self.deliver_deferred(self.seq, t)
             await self.say("ignored")
             return
-        self.seq += 1
-        sid = self.seq
-        self.playback.new_turn(sid)
-        await self.cut(preserve=True)
-        self.endpoints[sid] = t
-        # what the turn measured, for the timing log the page completes once the answer sounds (no words kept)
-        self.turn_stats = getattr(self, "turn_stats", {})
-        self.turn_stats[sid] = {k: stats.get(k) for k in ("speech", "silence", "final", "extra", "segments", "retry_ms")
-                                if isinstance(stats, dict) and isinstance(stats.get(k), (int, float))}
-        self.turn_stats.pop(sid - 64, None)
-        self.endpoints.pop(sid - 64, None)
-        self.done_pending = None
-        self.progress.clear()
-        await self.say(
-            "user",
-            id=sid,
-            text=txt,
-            stats=stats,
-            listening=self.recognizing and self.listener.active,
-        )
+        released = stats.get("released") if isinstance(stats, dict) else None
+        if released:
+            # an unfinished sentence nothing followed: read again on its own turn, its words already on the page
+            if released != self.seq:
+                return
+            sid = released
+        else:
+            if self.held:
+                before, at = self.held
+                self.held = None
+                if t - at < 12:
+                    txt = before.rstrip(" .…") + " " + txt.lstrip()
+            self.seq += 1
+            sid = self.seq
+            await self.cut(preserve=True)
+            self.endpoints[sid] = t
+            # what the turn measured, for the timing log the page completes once the answer sounds (no words kept)
+            self.turn_stats = getattr(self, "turn_stats", {})
+            self.turn_stats[sid] = {k: stats.get(k) for k in ("speech", "silence", "final", "extra", "segments", "retry_ms")
+                                    if isinstance(stats, dict) and isinstance(stats.get(k), (int, float))}
+            self.turn_stats.pop(sid - 64, None)
+            self.endpoints.pop(sid - 64, None)
+            self.done_pending = None
+            self.progress.clear()
+            await self.say(
+                "user",
+                id=sid,
+                text=txt,
+                stats=stats,
+                listening=self.recognizing and self.listener.active,
+            )
         plain = address.bare(txt)
         if action(plain) == "cancel":
             self.playback.interrupt(False)
             await self.cancel_job(sid, t)
             return
-        # A spoken confirmation can answer our own stop prompt. It is
-        # never forwarded as an OpenCode permission decision.
-        if self.confirm:
-            job, deadline = self.confirm
-            self.confirm = None
-            valid = job is self.job and job.running and time.monotonic() < deadline
-            if not valid and (assent(plain) or norm(plain) in sl.NO[sl.lang()]):
-                await self.receipt(sid, tr("Rien lancé"))
-                await self.immediate(
-                    sid,
-                    tr("Cette confirmation a expiré. Aucune nouvelle demande transmise."),
-                    t,
-                )
-                await self.final(sid)
-                return
-            if valid:
-                if norm(plain) in sl.YES[sl.lang()]:
-                    await self.cancel_job(sid, t)
-                    return
-                if norm(plain) in sl.NO[sl.lang()]:
-                    await self.say("note", text=tr("Le travail continue"))
-                    job.voice = sid
-                    await self.final(sid)
-                    return
-                if assent(plain):
-                    # Keep the original deadline. A hesitant reply must not
-                    # extend the question or create a new worker request.
-                    self.confirm = (job, deadline)
-                    await self.receipt(sid, tr("À confirmer"))
-                    await self.immediate(
-                        sid, tr("Dois-je interrompre le travail ? Dis oui ou non."), t
-                    )
-                    await self.final(sid)
-                    return
         if await self.permission_reply(sid, txt, t):
             await self.final(sid)
             return
-        front_hint = None
+        label = None
         current = self.form
-        if self.h is not None and front.decider.alpha:
-            k, p = await front.choose(self.h, txt)
+        if self.h is not None and router.decider.alpha:
+            state = self.state_line(asked) + ("; the person stopped speaking after this sentence" if released else "")
+            letter, p = await router.route(self.h, txt, state)
             if self.dead:
                 return
-            front_hint = front.destination(k, p)
-            if getattr(self, "trace_row", None):  # the classifier's letter, its confidence, and where it leads
-                self.trace_row(dir="front", id=sid, letter=k, p=round(float(p), 3) if p is not None else None, hint=front_hint)
-            # A request to change speech is not a form answer. A purely
-            # conversational reply in flight does not turn it into work.
-            if front_hint in ("MUET", "VOIX", "PAUSE") and (
-                current is not None
-                or self.form is not None
-                or self.expired_field
-                or not (
-                    self.job and self.job.cancel == self.cancel and (self.busy or self.side_ids)
-                )
-            ):
+            label = router.decide(letter, p, working)
+            if released and label == "UNFINISHED":
+                label = "NOTHING"
+            if getattr(self, "trace_row", None):  # the classifier's label, its confidence, and what Live does
+                self.trace_row(dir="front", id=sid, letter=letter, p=round(float(p), 3), hint=label)
+            # A request to change speech or to stop is not a form answer, unless it is one of the form's options.
+            if label in ("MUTE", "UNMUTE", "STOP") and (current is not None or self.form is not None or self.expired_field):
                 options = ()
                 if self.form is not None:
                     field = self.form[0]["fields"][self.form[1]]
@@ -771,7 +739,10 @@ class Conduct:
                 elif self.expired_field:
                     options = self.expired_field[1]
                 if norm(txt) not in options:
-                    await self.voice_control(front_hint, sid, t)
+                    if label == "STOP":
+                        await self.stop_all(sid, t)
+                    else:
+                        await self.voice_control("MUET" if label == "MUTE" else "VOIX", sid, t)
                     return
             if current is not self.form:
                 # The question changed while classifying this utterance.
@@ -824,50 +795,50 @@ class Conduct:
             ):
                 await self.on_form(sid, txt, t)
                 return
-        # A sentence that names its voice goes to it: "OpenCode, ..." to OpenCode, "Relais, ..." or "sans le transmettre"
-        # to the relay, which then answers itself and passes nothing on.
+        # A sentence that opens with a name goes to it: "OpenCode, ..." to the agent as said, "Relais, ..." is answered
+        # by the quick voice, which never starts work.
         to = address.addressee(txt) if self.form is None else None
-        if to == "agent":
-            front_hint = None
-        elif to == "relay" and front_hint == "WORK" and not working:
-            # work said to the relay: it never acts nor passes it on, and says how to give it to OpenCode
+        if to == "agent" and label not in ("STOP", "MUTE", "UNMUTE", "WORK"):
+            label = "ADD" if working else "WORK"
+        elif to == "relay" and label in ("WORK", "ADD"):
             await self.receipt(sid, tr("Rien lancé"))
             await self.immediate(sid, tr(NOT_SENT), t)
             await self.final(sid)
             return
-        elif to == "relay" and front_hint not in ("CHAT", "REMEMBER", "STATUS", "DEVICE", "AUDIO"):
-            front_hint = "CHAT"
+        elif to == "relay" and label not in ("TALK", "STATUS", "RECALL", "STOP", "MUTE", "UNMUTE"):
+            label = "TALK"
         trace = getattr(self, "trace_row", None)
         if trace:
-            trace(dir="route", id=sid, front=front_hint, to=to, busy=working)
-        if front_hint and not self.form:
-            kind = front_hint
-            if kind == "ASIDE":
+            trace(dir="route", id=sid, front=label, to=to, busy=working)
+        if not self.form:
+            if label == "NOTHING":
                 self.deliver_deferred(sid, t)
                 await self.receipt(sid, tr("Vu"))
                 if self.job and self.job.running:
                     self.job.voice = sid
                 await self.final(sid)
                 return
-            if (
-                kind == "AUDIO"
-                or (
-                    not self.busy
-                    and self.pending.empty()
-                    and kind in ("STATUS", "CHAT", "REMEMBER", "DEVICE")
-                )
-                or (to == "relay" and not working)
-            ):
-                if self.busy and self.job:
-                    self.job.voice = sid
-                self.awaiting[sid] = txt
-                task = a.create_task(
-                    self.respond_direct(kind, sid, txt, t, self.cancel, relay=to == "relay")
-                )
-                self.sides.add(task)
-                task.add_done_callback(self.sides.discard)
+            if label == "UNFINISHED":
+                await self.hold(sid, txt, t)
                 return
-        if self.job and ((self.busy and self.job.cancel == self.cancel) or self.side_ids):
+            if label == "STOP":
+                await self.stop_all(sid, t)
+                return
+            if label in ("MUTE", "UNMUTE"):
+                await self.voice_control("MUET" if label == "MUTE" else "VOIX", sid, t)
+                return
+            if label == "READ":
+                await self.read_all_of(sid, t)
+                return
+        busy = bool(self.job and ((self.busy and self.job.cancel == self.cancel) or self.side_ids))
+        if not busy and not self.form and label in ("TALK", "STATUS", "RECALL", "NOTIFY") and self.pending.empty():
+            kind = {"TALK": "CHAT", "STATUS": "STATUS", "RECALL": "REMEMBER", "NOTIFY": "STATUS"}[label]
+            self.awaiting[sid] = txt
+            task = a.create_task(self.respond_direct(kind, sid, txt, t, self.cancel, relay=to == "relay"))
+            self.sides.add(task)
+            task.add_done_callback(self.sides.discard)
+            return
+        if busy:
             if len(self.sides) > 5:
                 await self.receipt(sid, tr("Rien lancé"))
                 await self.say(
@@ -880,7 +851,9 @@ class Conduct:
             owner = self.job
             await self.receipt(sid, tr("Réponse…"))
             await self.say("busy", queued=False)
-            task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, front_hint, to))
+            kind = {"TALK": "QUESTION", "STATUS": "INFO", "RECALL": "MEM", "NOTIFY": "NOTIFY", "ADD": "STEER",
+                    "WORK": "QUEUE"}.get(label, "STEER")
+            task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, kind, to))
             self.sides.add(task)
             self.side_ids.add(sid)
             task.add_done_callback(self.sides.discard)
@@ -888,7 +861,101 @@ class Conduct:
         else:
             await self.launch_job(sid, txt, t)
 
-    async def secondary(self, job, sid, txt, t, cancel, front_hint=None, to=None):
+    def state_card(self):
+        """What is true now, written by the code for the voice: it speaks of the work only from this (the code
+        decides, the model words it). Plain English lines; the person's own words stay as they were said."""
+        now = time.localtime()
+        days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        months = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                  "November", "December")
+        lines = [f"Time: {now.tm_hour:02d}:{now.tm_min:02d}, {days[now.tm_wday]} {now.tm_mday} {months[now.tm_mon - 1]} {now.tm_year}."]
+        job = self.job if self.job and self.job.running and self.job.cancel == self.cancel else None
+        quote = lambda x: json.dumps(clip(safe(x), 160), ensure_ascii=False)
+        if job:
+            lines.append(f"Working: yes, for {int(time.monotonic() - job.start)} seconds, on the request {quote(job.text)}.")
+            lines.append("Right now: " + job.state())
+            if job.corrections:
+                lines.append("Additions and corrections received for it: " + "; ".join(quote(c) for c in job.corrections) + ".")
+            lines.append("Remaining time: unknown.")
+            if job.promised:
+                lines.append("Promise: tell the person when this task is finished.")
+        else:
+            lines.append("Working: no, nothing is running now.")
+        queued = [q.text for q in list(getattr(self.pending, "_queue", ()))]
+        if queued:
+            lines.append("Waiting to start after it: " + "; ".join(quote(q) for q in queued) + ".")
+        for old in list(self.finished)[-3:]:
+            how = ("Stopped at the person's request" if old.aborted else "Finished" if old.success
+                   else "Ended without confirmation")
+            lines.append(f"{how}: {quote(old.text)}.")
+        lines.append("Spoken replies: " + ("on." if self.want else "off, text only."))
+        return "\n".join(lines)
+
+    def state_line(self, asked=""):
+        """The assistant's state for the router, from the code's own record, with the question waiting for an answer."""
+        job = self.job if self.job and self.job.running and self.job.cancel == self.cancel else None
+        done = [j.text for j in self.finished if not j.aborted][-2:]
+        stopped = [j.text for j in self.finished if j.aborted][-2:]
+        return router.state_line(job.text if job else "", done, stopped, asked)
+
+    def asked_question(self):
+        """The question waiting for an answer (awaits_answer), as asked: its last sentence that ends with "?"."""
+        if not self.awaits_answer():
+            return ""
+        for text in (getattr(self, "asked_text", "") if getattr(self, "asked_seq", -1) == self.seq else "",
+                     self.job.visible if self.job and self.job.running else "",
+                     getattr(self, "last_visible", "") if getattr(self, "last_visible_seq", -1) == self.seq else ""):
+            found = re.findall(r"[^.!?…\n]*\?(?=\s|$)", (text or "")[-300:])
+            if found:
+                return found[-1].strip()
+        return ""
+
+    async def read_all_of(self, sid, t):
+        """"Read it all": the running answer is no longer cut after two sentences, or the last answer is read in full
+        (decision: the person chooses to hear everything)."""
+        self.read_all = True
+        running = self.job and self.job.running and self.job.cancel == self.cancel
+        await self.receipt(sid, tr("Répondu"))
+        if not running and self.last_full:
+            await self.immediate(sid, self.last_full, t)
+        if running:
+            self.job.voice = sid
+        await self.final(sid)
+
+    async def hold(self, sid, txt, t):
+        """An unfinished sentence waits for the rest: nothing is sent; the next sentence within a few seconds joins it
+        (decision: hesitations and fragments never go to the agent alone). When nothing follows, the model reads it
+        again knowing that the person stopped there: a request it first took for a fragment is not lost."""
+        held = self.held = (txt, time.monotonic())
+        await self.receipt(sid, tr("J’écoute la suite…"))
+        if self.job and self.job.running:
+            self.job.voice = sid
+        await self.final(sid)
+        task = a.create_task(self.release(sid, txt, held))
+        self.sides.add(task)
+        task.add_done_callback(self.sides.discard)
+
+    async def release(self, sid, txt, held):
+        await a.sleep(HOLD_S)
+        if self.held is not held or self.dead or self.listener.active:
+            return  # joined, replaced, or the person speaks again: what follows joins it
+        self.held = None
+        await self.submit(txt, {"released": sid})
+
+    async def stop_all(self, sid, t):
+        """Everything stops at once, without a question: the voice, the running work, what waits after it. What is
+        already done stays; asking again starts it again (decision: "stop", "arrête", "laisse tomber")."""
+        self.held = None
+        await self.cut()  # what was about to be said goes too, not only what is playing
+        await self.receipt(sid, tr("Arrêté"))
+        if (self.job and self.job.running and self.busy) or not self.pending.empty():
+            await self.cancel_job(sid, t)
+            return
+        self.mem.add("event", tr("D’accord, j’arrête."))
+        await self.immediate(sid, tr("D’accord, j’arrête."), t)
+        await self.final(sid)
+
+    async def secondary(self, job, sid, txt, t, cancel, kind="STEER", to=None):
         try:
             async with TurnOrder(self.order) as order:
                 if self.dead or cancel != self.cancel:
@@ -915,7 +982,7 @@ class Conduct:
                 history = []
                 obs = {
                     "last_completed": self.recent_work,
-                    "front": front_hint,
+                    "front": kind,
                     "travail": job.record(),
                     "mode": "oral" if self.want else "écrit",
                     "extraits": history,
@@ -923,6 +990,7 @@ class Conduct:
                     "signal": self.last_audio,
                     "relay": to == "relay",
                     "agent": to == "agent",
+                    "state": self.state_card(),
                 }
 
                 async def reading():
@@ -949,25 +1017,18 @@ class Conduct:
                 obs["lookup"] = lambda: (
                     self.cues.schedule(self, job, "lookup", 0.24, txt) if sid == self.seq else None
                 )
-                # named, OpenCode gets it as said (side.route keeps a stop, a pause or a change of voice); said to the
-                # relay, it is answered and never passed on
-                try:
-                    kind, answer = await side.route(self.h, txt, obs, metric)
-                except Exception:
-                    if to != "agent":
-                        raise
-                    kind, answer = "STEER", ""  # the router failed: a sentence named for OpenCode still reaches it
-                label = kind
-                if to == "relay" and kind in ("STEER", "BOTH", "QUEUE", "CLARIFY"):
-                    kind, answer = "QUESTION", tr(NOT_SENT)
-                if to == "agent" and kind not in ("ARRET", "PAUSE", "MUET", "VOIX", "MUET+STEER", "VOIX+STEER", "QUEUE"):
-                    kind, answer = "STEER", ""
-                if getattr(self, "trace_row", None):  # what the router read, and what Live does with it
-                    self.trace_row(dir="side", id=sid, label=label, kind=kind, to=to)
+                answer = ""
+                if kind in ("QUESTION", "INFO", "MEM", "NOTIFY"):
+                    # a question, the state of the work, the past or a promise: the voice answers from the facts
+                    if kind == "NOTIFY" and job.running:
+                        job.promised = True
+                    kind, answer = await side.compose(self.h, txt, obs, kind, metric)
+                if getattr(self, "trace_row", None):  # what Live does with the label
+                    self.trace_row(dir="side", id=sid, label=obs["front"], kind=kind, to=to)
                 if self.dead or cancel != self.cancel:
                     return
                 self.searching.discard(sid)
-                if not order.held and kind not in ("DETAIL", "INCONNU", "QUESTION"):
+                if not order.held and kind not in ("DETAIL", "INCONNU", "QUESTION", "INFO", "NOTIFY"):
                     raise ValueError("read-only reply")
                 if kind == "INCONNU":
                     deep = await self.mem.context(txt, True)
@@ -980,50 +1041,20 @@ class Conduct:
                         answer = tr("Je ne trouve pas de réponse sûre dans notre session.")
                 if self.dead or cancel != self.cancel:
                     return
-                if kind.startswith(("MUET", "VOIX")):
-                    await self.mode(kind.startswith("VOIX"), sid)
-                    await self.receipt(
-                        sid,
-                        tr("Son actif") if self.want else tr("Silence"),
-                    )
-                    if "+" in kind:
-                        kind = "STEER"
-                    elif kind == "VOIX" and self.want:
-                        answer = tr("Je t’écoute, le son est de retour.")
-                if kind in ("ARRET", "MUET"):
-                    self.playback.interrupt(False)
-                if kind == "CLARIFY":
-                    await self.receipt(sid, tr("Rien lancé"))
-                elif kind in ("INFO", "DETAIL", "INCONNU", "QUESTION", "ARRET", "PAUSE"):
-                    await self.receipt(
-                        sid,
-                        tr("Répondu, rien lancé") if kind != "ARRET" else tr("À confirmer"),
-                    )
+                if kind in ("INFO", "DETAIL", "INCONNU", "QUESTION", "NOTIFY"):
+                    await self.receipt(sid, tr("Répondu"))
+                if kind == "NOTIFY" and not answer:
+                    answer = tr("D’accord, je te préviens dès que c’est fini.")
                 if kind == "INFO":
-                    # A completed, unplayed result can answer the question.
-                    # If the speaker interrupted an earlier stream, its old
-                    # audio is gone. Give a fresh status instead of silence.
-                    delivered = self.done_pending and self.done_pending[:2] == (
-                        job,
-                        sid,
-                    )
-                    if delivered:
+                    # A completed, unplayed result answers the question itself; without an answer from the voice, the
+                    # code's own account of the work
+                    if self.done_pending and self.done_pending[:2] == (job, sid):
                         answer = ""
-                    elif job.spoke and job.phase == "visible" and not job.current:
-                        answer = " ".join(
-                            filter(None, (job.milestone, tr("Je rédige ma réponse.")))
-                        )
-                    else:
+                    elif not answer:
                         answer = job.state()
-                        if job.running:
-                            self.progress[sid] = (job, answer)
-                            job.signalled = (job.version, answer)
-                if kind == "ARRET":
-                    if job.running and self.job is job and sid == self.seq:
-                        self.confirm = (job, time.monotonic() + 14)
-                        answer = tr("Dois-je interrompre le travail ? Dis oui ou non.")
-                    else:
-                        answer = tr("Cette tâche n’est plus en cours.")
+                    if answer and job.running:
+                        self.progress[sid] = (job, answer)
+                        job.signalled = (job.version, answer)
                 if kind in ("STEER", "BOTH"):
                     if job.running and self.job is job:
                         await self.receipt(sid, tr("Prise en charge…"))
@@ -1074,14 +1105,13 @@ class Conduct:
                         answer = answer + tr(" Dernier état : ") + job.state()
                     # Neither a stop confirmation nor an ambiguous fragment
                     # should enter the worker context on the next turn.
-                    if kind not in ("ARRET", "CLARIFY"):
-                        self.remember(txt, answer, sid == self.seq)
+                    self.remember(txt, answer, sid == self.seq)
                     if kind == "INFO" and sid in self.progress:
                         await self.say("part", id=sid, text=answer, role="voice")
                         self.queue_speech(sid, answer, t, "progress")
                     else:
                         await self.immediate(sid, answer, t)
-                if kind not in ("PAUSE", "ARRET", "QUEUE") and sid == self.seq and job.running:
+                if kind != "QUEUE" and sid == self.seq and job.running:
                     job.voice = sid
                 if self.ag.test:
                     print("voice", sid, kind, ms(t), metric, flush=True)
@@ -1107,30 +1137,19 @@ class Conduct:
                 result = passage.text
                 valid = cancel == self.cancel == job.cancel
                 routed = locals().get("kind")
-                if valid and routed in ("QUEUE", "PAUSE"):
+                if valid and routed == "QUEUE":
                     self.playback.defer(passage)
-                elif (
-                    valid
-                    and routed not in ("PAUSE", "ARRET", "MUET")
-                    and result != locals().get("answer")
-                ):
+                elif valid and result != locals().get("answer"):
                     if not passage.started:
                         for segment in self.split(result, True):
                             self.queue_speech(sid, Segment(segment, passage), t)
                 else:
                     self.playback.discard(passage)
             if (
-                locals().get("kind") == "PAUSE"
-                and sid == self.seq
-                and self.talking(sid)
-                and cancel == self.cancel
-            ):
-                self.playback.pause(sid)
-            if (
                 cancel == self.cancel
                 and job.cancel == cancel
                 and locals().get("kind")
-                in ("INFO", "QUESTION", "DETAIL", "INCONNU", "BOTH", "STEER", "CLARIFY", "VOIX")
+                in ("INFO", "QUESTION", "DETAIL", "INCONNU", "BOTH", "STEER", "NOTIFY")
             ):
                 self.deliver_deferred(sid, t)
             self.side_ids.discard(sid)
@@ -1224,7 +1243,6 @@ class Conduct:
             elif k == "step":
                 job.phase = "next"
                 job.transitions += 1
-                job.generating = 0
                 job.status = tr("Je prépare la suite.")
                 if job.voice == self.seq:
                     job.spoke = False
@@ -1328,12 +1346,6 @@ class Conduct:
                         "webfetch": tr("J’ai reçu la page."),
                         "parole_retrouver": tr("J’ai retrouvé notre échange."),
                     }.get(name)
-                    if name == "skill" and sl.lang() in ("fr", "en"):
-                        skill = label.partition(" · ")[2]
-                        if sl.lang() == "fr":
-                            line = "OpenCode a chargé " + (skill or "une compétence") + "."
-                        else:
-                            line = "OpenCode loaded " + (skill or "a skill") + "."
                     job.milestone = line or ""
                     self.cues.update(self, job, name)
                 else:
@@ -1366,7 +1378,7 @@ class Conduct:
                     for seg in self.split(buf):
                         buf = buf[len(seg) :]
                         queued += seg
-                        self.queue_speech(audible, Segment(seg, passage), job.start)
+                        self.say_part(audible, seg, passage, job)
             elif k in ("visible", "replace"):
                 if k == "replace":
                     if not val.strip():
@@ -1393,7 +1405,7 @@ class Conduct:
                         passage.text = job.visible
                     if self.talking(audible):
                         for seg in self.split(buf, True):
-                            self.queue_speech(audible, Segment(seg, passage), job.start)
+                            self.say_part(audible, seg, passage, job)
                     elif passage is not None and passage.started:
                         pass
                     elif job.visible and self.seq in self.side_ids and self.seq > job.id:
@@ -1440,6 +1452,7 @@ class Conduct:
             job.transitions += 1
             job.compacting = False
             job.running = self.busy = False
+            self.finished.append(job)  # done or stopped, for the router and the voice's account of the work
             await self.say("worker", running=False, id=job.id)
             if self.form and self.form[-1] is job:
                 field, index, _, _ = self.form
@@ -1450,6 +1463,8 @@ class Conduct:
                 )
                 self.form = None
             self.last_visible, self.last_visible_seq = job.visible or "", self.seq
+            if job.visible:
+                self.last_full = job.visible
             if job.success and job.visible and job.calls.serial:
                 self.recent_work = {
                     "instruction": clip(safe(job.text), 224),

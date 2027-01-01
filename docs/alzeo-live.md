@@ -162,23 +162,34 @@ checks free space again after removing these files before it installs anything.
 
 ## Talking while OpenCode works
 
-You can interrupt a spoken answer by talking. The task continues. Ask for
-progress, give a correction, or ask the assistant to work silently. To hear
-replies again, ask it to speak. Check the label under your words to see whether
-they reached OpenCode.
+Live speaks as one assistant. You can interrupt a spoken answer by talking, ask
+for progress, add to the task or correct it, or ask it to work silently. To hear
+replies again, ask it to speak. Check the label under your words to see what
+Live did with them.
 
-OpenCode runs the task. A separate request to the same Nano model, the relay,
-can answer, whether OpenCode works or not. It uses recent events, tool results
-and relevant parts of this conversation. It can miss details of a long session.
-A correction cannot undo an action that already ran.
+OpenCode runs the task. A separate request to the same Nano model answers you
+at once, whether OpenCode works or not, from a state card Live keeps (the time,
+the running task, the additions received, what finished or stopped), recent
+tool results and relevant parts of this conversation. It can miss details of a
+long session. A correction cannot undo an action that already ran.
 
-To choose the voice, name it first. “OpenCode, check the footer too” goes to
-OpenCode. “Relay, what are you doing?” (“Relais, …” in French) stays with the
-relay, which answers itself and passes nothing on, as does a sentence that asks
-not to pass it on; work said to the relay gets the reply that it is not passed
-on. “Relay, tell OpenCode to…” goes to OpenCode. “OpenCode, stop the task”
-still stops the task. Other sentences are routed by Live. With each new request,
-OpenCode also receives your latest exchanges with the relay.
+One classifier on the Nano reads each sentence with what Live is doing:
+
+- a question Live answers itself, a status question, or a question about what
+  was said before: answered, nothing is sent;
+- a new task, or an addition or correction while a task runs: sent to OpenCode
+  as you said it, then acknowledged with an echo of how you ended;
+- “stop”, “arrête”, “never mind”: everything stops at once, without a
+  confirmation question, and Live says so. What is already done stays;
+- a sentence cut by a pause: Live waits and joins it to what you say next;
+- a “hmm” or a “yeah” alone: nothing is answered or sent.
+
+A long result is read up to two sentences, and the rest stays on screen. Say
+“read it all” to hear everything. Links and file paths are shown, never read out.
+
+A sentence that starts with “OpenCode” goes to OpenCode as said. One that starts
+with “Relay” (“Relais” in French) is answered without starting work. With each
+new request, OpenCode also receives your latest voice exchanges.
 
 To listen without being heard, select **Mute mic**, or press **M** on a
 computer. Live keeps talking and hears nothing until you select **Turn mic on**.

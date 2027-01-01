@@ -369,7 +369,11 @@ class Cues:
 
         async def watch():
             await asyncio.sleep(delay)
-            cooldown = 4.5 if name in ("thinking", "aside") else 5
+            # the acknowledgement of a task or an addition answers the person's own words: it is never spaced out. A new
+            # task keeps its vote (primed at its start, so it costs no wait): its words may ask to work without sound;
+            # an addition the router read as one needs no second vote. The other cues keep their spacing.
+            echo = name in ("thinking", "steer")
+            cooldown = 0 if echo else 4.5 if name == "aside" else 5
             if name in ("thinking", "aside", "lookup", "steer"):
                 if room.dead or not room.talking(sid) or time.monotonic() - self.last < cooldown:
                     return
@@ -384,7 +388,7 @@ class Cues:
                     return
                 if name in ("lookup", "aside") and sid not in room.searching:
                     return
-                if not await may_announce(room, job, question):
+                if name != "steer" and not await may_announce(room, job, question):
                     return
             elif room.h is not None and not job.announced:
                 if not await may_announce(room, job):

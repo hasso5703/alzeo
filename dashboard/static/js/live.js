@@ -579,6 +579,21 @@
       return false;
     };
     const nearEnd = () => events.scrollHeight - events.clientHeight - events.scrollTop < 52;
+    // While the person speaks, the quick recognizer's draft is written in their own bubble, dimmed and hidden from
+    // screen readers; the final recognition then replaces it in that same bubble, or the bubble goes if nothing was said.
+    function draftBubble(s, text) {
+      if (!s.draftRow?.isConnected) {
+        s.draftRow = row('msg you draft', '');
+        s.draftRow.setAttribute('aria-hidden', 'true');
+      }
+      const follow = nearEnd();
+      s.draftRow.textContent = text;
+      if (follow) events.scrollTop = events.scrollHeight;
+    }
+    function dropDraft(s) {
+      s.draftRow?.remove();
+      s.draftRow = null;
+    }
     function row(type, text) {
       const follow = nearEnd();
       $('#intro')?.remove();
@@ -931,13 +946,14 @@
           draft.textContent = '…';
           break;
         case 'partial':
-          draft.textContent = m.text || '…';
-          draft.scrollTop = draft.scrollHeight;
+          draft.textContent = '';
+          draftBubble(s, m.text || '…');
           break;
         case 'ignored':
           if (m.listening) break;
           s.listen = false;
           draft.textContent = '';
+          dropDraft(s);
           if (!s.choosing && !s.closing) s.out.resume().catch(() => {});
           break;
         case 'cut':
@@ -954,7 +970,18 @@
             draft.textContent = '';
           }
           s.orders ??= new Map();
-          s.orders.set(m.id, row('msg you', m.text));
+          {
+            // the final recognition takes the place of the draft written while the person spoke
+            let turn = null;
+            if (s.draftRow?.isConnected) {
+              turn = s.draftRow;
+              s.draftRow = null;
+              turn.className = 'msg you';
+              turn.removeAttribute('aria-hidden');
+              turn.textContent = m.text;
+            }
+            s.orders.set(m.id, turn || row('msg you', m.text));
+          }
           if (s.orders.size > 140) s.orders.delete(s.orders.keys().next().value);
           $('#timing').textContent = '';
           s.timing = {

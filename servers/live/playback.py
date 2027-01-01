@@ -32,8 +32,6 @@ class Playback:
         self.finishing = set()
         self.pending_ack = {}
         self.counter = 0
-        self.paused = None
-        self.resume_at = None
 
     def begin(self, turn):
         self.counter += 1
@@ -81,38 +79,6 @@ class Playback:
             self.open.pop(item, None)
             self.serials = {k: v for k, v in self.serials.items() if v is not item}
 
-    def pause(self, turn):
-        """Keep only the latest unplayed passage for an explicit, immediate resume."""
-        self.interrupt(True)
-        self.paused = max(
-            (x for x in self.finishing.union(self.waiting) if not x.started and not x.obsolete),
-            key=lambda x: x.token,
-            default=None,
-        )
-        self.resume_at = turn + 1
-        self.finishing.clear()
-        self.waiting.clear()
-
-    def new_turn(self, turn):
-        if self.resume_at != turn:
-            self.paused = None
-
-    def unpause(self, turn):
-        item = self.paused
-        if self.resume_at != turn or item is None:
-            return
-        self.paused = None
-        if (
-            not item.started
-            and not item.obsolete
-            and item.text.strip()
-            # A result that completed while routing this very resume
-            # is already owned by the active turn.
-            and item not in self.open
-            and item not in self.waiting
-        ):
-            self.waiting.appendleft(item)
-
     def interrupt(self, preserve):
         # Only recover a complete answer which never began. Playing or decoding
         # on the server is not evidence that the browser played a single sample.
@@ -128,11 +94,8 @@ class Playback:
             # the interruption. Honour the old serial until the replay starts.
             self.pending_ack.update(self.serials)
             waiting = self.finishing.union(self.waiting)
-            if self.paused:
-                waiting.add(self.paused)
             self.pending_ack = {k: v for k, v in self.pending_ack.items() if v in waiting}
         else:
-            self.paused = None
             self.finishing.clear()
             self.waiting.clear()
             self.pending_ack.clear()

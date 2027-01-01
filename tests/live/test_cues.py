@@ -28,6 +28,7 @@ with (
 ):
     sys.modules.pop("cues", None)
     import cues
+    import acks
 
 ALL_LINES = list(
     dict.fromkeys(
@@ -585,6 +586,21 @@ class AnnouncementTest(CueTest):
         self.assertIs(job.ack_allowed, False)
         self.assertEqual(self.decider.asked(), [job.text])
 
+    async def test_every_addition_gets_its_own_acknowledgement_without_a_vote(self):
+        # six additions a few seconds apart: six acknowledgements, none held back by the spacing of other cues, and no
+        # second vote on the words (the router already read each one as an addition)
+        room, job = self.scene(ack_allowed=True, announced=True)
+        cue = self.new_cue()
+        said = []
+        for n, text in enumerate(["Ajoute un pied de page, tu vois ?", "Et le titre en vert.", "Une carte, d’accord ?",
+                                  "Mets la date en bas.", "Un lien vers Wikipédia, s’il te plaît.", "Non, le titre en bleu."]):
+            room.seq = job.voice = n + 1
+            cue.schedule(room, job, "steer", 0.15, text)
+            await self.clock.advance(1.5)
+            said += self.heard(room)
+        self.assertEqual([tag for _, _, tag in said], ["echo"] * 6, said)
+        self.assertEqual(self.decider.asked(), [])
+
     async def test_allowed_speech_acknowledges_then_reports_only_new_states(self):
         running = "La commande est toujours en cours. J’attends son résultat."
         room, job = self.scene(status=running)
@@ -595,7 +611,7 @@ class AnnouncementTest(CueTest):
         ((sid, text, tag),) = self.heard(room)
         # a new task confirmed: an echo and what is really happening, synthesized on the spot (acks.py)
         self.assertEqual((sid, tag), (1, "echo"))
-        self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], cues.Acks.__module__ and __import__("acks").ACTIONS["fr"]["nouvelle"])
+        self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], acks.ACTIONS["fr"]["nouvelle"])
         self.assertTrue(job.announced)
         await self.clock.advance(5)
         self.assertEqual(self.heard(room), [])
@@ -699,7 +715,7 @@ class AnnouncementTest(CueTest):
         ((sid, text, tag),) = self.heard(room)
         self.assertEqual((sid, tag), (2, "echo"))
         # a sentence for the running work, addition or correction alike
-        self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], __import__("acks").ACTIONS["fr"]["ajout"])
+        self.assertIn(text.rstrip(".").rsplit(", ", 1)[1], acks.ACTIONS["fr"]["ajout"])
 
         self.decider.reply = (False, 0.99)
         room, job = self.scene()

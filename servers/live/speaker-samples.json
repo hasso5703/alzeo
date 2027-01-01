@@ -23,7 +23,7 @@
     [
       "The command has started. No results yet.",
       "Which command gave you that number?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Edit to notes.txt confirmed. Reading the web page now.",
@@ -48,7 +48,7 @@
     [
       "File opened. Checks in progress.",
       "What's the next command?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Last check: access denied, HTTP 403.",
@@ -70,7 +70,7 @@
     [
       "El comando ha comenzado. Todavía no hay resultados.",
       "¿Qué comando te dio esa cifra?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Modificación de notes.txt confirmada. Leyendo la página web.",
@@ -95,7 +95,7 @@
     [
       "Archivo abierto. Verificaciones en curso.",
       "¿Cuál es el siguiente comando?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Última verificación: acceso denegado, HTTP 403.",
@@ -117,7 +117,7 @@
     [
       "Il comando è partito. Ancora nessun risultato.",
       "Quale comando ti ha dato quel numero?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Modifica di notes.txt confermata. Lettura della pagina web in corso.",
@@ -142,7 +142,7 @@
     [
       "File aperto. Verifiche in corso.",
       "Qual è il prossimo comando?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Ultima verifica: accesso negato, HTTP 403.",
@@ -164,7 +164,7 @@
     [
       "O comando começou. Nenhum resultado por enquanto.",
       "Qual comando te deu esse número?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Alteração em notes.txt confirmada. Lendo a página web.",
@@ -189,7 +189,7 @@
     [
       "Arquivo aberto. Verificações em andamento.",
       "Qual é o próximo comando?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "Última verificação: acesso negado, HTTP 403.",
@@ -211,7 +211,7 @@
     [
       "कमांड शुरू हो गई है। अभी तक कोई नतीजा नहीं आया।",
       "आपको यह संख्या किस कमांड से मिली?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "notes.txt में बदलाव की पुष्टि हो गई। वेब पेज पढ़ा जा रहा है।",
@@ -236,7 +236,7 @@
     [
       "फ़ाइल खुल गई है। जाँच चल रही है।",
       "अगली कमांड क्या है?",
-      "INCONNU"
+      "UNKNOWN"
     ],
     [
       "आख़िरी जाँच: एक्सेस नहीं मिला, HTTP 403।",

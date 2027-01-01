@@ -5,8 +5,11 @@ Run with: python -m unittest tests.live.test_conduct
 """
 
 import asyncio
+import contextlib
+import json
 import re
 import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -32,6 +35,7 @@ PHRASES = {
         mute_fix="Chut, et retire la date.",
         later="Ensuite, écris un résumé.",
         stop="Arrête le travail.",
+        unmute="Tu peux reparler.",
         yes="oui",
         no="non",
     ),
@@ -45,30 +49,55 @@ PHRASES = {
         mute_fix="Quiet, and remove the date.",
         later="Afterwards, write a summary.",
         stop="Stop the work.",
+        unmute="You can talk again.",
         yes="yes",
         no="no",
     ),
 }
-# Label returned by the stubbed model router for each utterance.
+# The label the stubbed model gives each utterance (router.LETTERS); anything else is a task.
 LABELS = dict(
-    question="QUESTION",
-    fix="STEER",
-    status="INFO",
-    mute="MUET",
-    mute_fix="MUET+STEER",
-    later="QUEUE",
-    stop="ARRET",
+    question="TALK",
+    fix="ADD",
+    status="STATUS",
+    mute="MUTE",
+    mute_fix="ADD",
+    later="WORK",
+    stop="STOP",
+    unmute="UNMUTE",
 )
+# A sentence cut before its end, and the same sentence with its rest said next, as the model reads them.
+FRAGMENT = dict(
+    start=("UNFINISHED", "Et ajoute aussi…", "And also add…"),
+    joined=("ADD", "Et ajoute aussi la date en bas.", "And also add the date at the bottom."),
+)
+REST = {"fr": "la date en bas.", "en": "the date at the bottom."}
 ROUTED = []
 
 
-async def route(h, text, obs, metric=None):
+class Decider:
+    """The constrained single-token read on the model: the test's label for the sentence the router's prompt ends with."""
+
+    alpha = True
+
+    async def infer(self, h, prefix, mapping, *, timeout=2.2):
+        import json as _json
+
+        text = _json.loads(prefix.rsplit("Sentence: ", 1)[1].splitlines()[0])
+        p = PHRASES[sl.lang()]
+        key = next((k for k, v in p.items() if v == text), None)
+        label = LABELS.get(key, "WORK")
+        return label, 0.99
+
+
+async def compose(h, text, obs, kind, metric=None):
     ROUTED.append((text, obs))
     p = PHRASES[sl.lang()]
-    kind = LABELS[next(k for k, v in p.items() if v == text)]
+    await obs["reading"]()  # composing is read-only: it releases the turn order first, like side.compose
     if kind == "QUESTION":
-        await obs["reading"]()  # read-only answers release the turn order, like side.route
-    return kind, p["answer"] if kind == "QUESTION" else ""
+        return kind, p["answer"]
+    if kind == "MEM":
+        return await recall(h, text, obs, metric)
+    return kind, ""  # the state of the work: the code's own account
 
 
 async def recall(h, text, obs, metric=None):
@@ -77,10 +106,6 @@ async def recall(h, text, obs, metric=None):
 
 async def no_hint(text):
     return "answer"
-
-
-async def no_choice(h, text):
-    return None, 0.0
 
 
 async def no_reply(room, kind, text):
@@ -149,14 +174,9 @@ STUBS = {
     "voiceaudio": module("voiceaudio", action=lambda text: None),
     "literal": module("literal", literal=lambda text: text),
     "voiceagent": module("voiceagent", ms=lambda t: 0),
-    "side": module("side", route=route, recall=recall, hint=no_hint),
-    "front": module(
-        "front",
-        decider=SimpleNamespace(alpha=True),
-        choose=no_choice,
-        destination=lambda k, p: k,
-        reply=no_reply,
-    ),
+    "side": module("side", compose=compose, recall=recall, hint=no_hint),
+    "front": module("front", reply=no_reply),
+    "quick": module("quick", decider=Decider()),
     "cues": module("cues", Cues=Cues, THINK_AFTER=1.08, may_announce=never),
 }
 
@@ -165,6 +185,7 @@ with (
     mock.patch.dict(sys.modules, STUBS),
 ):
     sys.modules.pop("conduct", None)
+    sys.modules.pop("router", None)
     import conduct
 conduct.tr = lambda phrase: phrase  # assertions use catalog keys in both languages
 
@@ -272,6 +293,62 @@ def spoken(room):
     return out
 
 
+@contextlib.contextmanager
+def phrases(**entries):
+    """More sentences for the stubbed model, in both languages: key=(label, French, English)."""
+    labels = {key: label for key, (label, _, _) in entries.items()}
+    assert set(labels.values()) <= set(conduct.router.LETTERS.values()), labels
+    with (
+        mock.patch.dict(LABELS, labels),
+        mock.patch.dict(PHRASES["fr"], {key: fr for key, (_, fr, _) in entries.items()}),
+        mock.patch.dict(PHRASES["en"], {key: en for key, (_, _, en) in entries.items()}),
+    ):
+        yield
+
+
+def watch_router(seen=None, slow=(), gate=None):
+    """router.route as the stubbed model reads it, noting (sentence, state line); it waits for the gate on the
+    sentences in slow: the model is still reading them."""
+    route = conduct.router.route
+
+    async def reading(h, text, state):
+        if seen is not None:
+            seen.append((text, state))
+        if text in slow:
+            await gate.wait()
+        return await route(h, text, state)
+
+    return mock.patch.object(conduct.router, "route", reading)
+
+
+def slow_voice(slow, gate):
+    """side.compose waits for the gate on these sentences once the turn order is released: the voice composes."""
+
+    async def composing(h, text, obs, kind, metric=None):
+        if text in slow:
+            await obs["reading"]()
+            await gate.wait()
+        return await compose(h, text, obs, kind, metric)
+
+    return mock.patch.object(conduct.side, "compose", composing)
+
+
+@contextlib.contextmanager
+def waiting_for_the_rest(room, gate):
+    """An unfinished sentence waits until the test opens the gate, not HOLD_S of real time: what the test does in
+    between is never raced by the clock (5 s at most, so that a failing test still ends)."""
+    release = room.release
+
+    async def waited(sid, txt, held):
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(gate.wait(), 5)
+        await release(sid, txt, held)
+
+    room.release = waited
+    with mock.patch.object(conduct, "HOLD_S", 0):
+        yield
+
+
 class ConductRoutingTest(unittest.TestCase):
     def both(self, scenario):
         for voice in ("ff_siwis", "af_heart"):
@@ -336,7 +413,7 @@ class ConductRoutingTest(unittest.TestCase):
             job = room.job
             await room.submit(p["question"], {})
             await settle()
-            self.assertEqual(receipts(room, 2)[-1], "Répondu, rien lancé")
+            self.assertEqual(receipts(room, 2)[-1], "Répondu")
             self.assertIn(("part", {"id": 2, "text": p["answer"], "role": "voice"}), room.events)
             self.assertEqual(room.ag.steered, [])
             await room.submit(p["fix"], {})
@@ -357,26 +434,115 @@ class ConductRoutingTest(unittest.TestCase):
 
         self.both(scenario)
 
-    def test_clarification_does_not_send_an_ambiguous_fragment_on_a_later_turn(self):
-        async def scenario(room, p):
-            response = "Peux-tu reformuler ?"
-            with mock.patch.object(
-                sys.modules["side"], "route", return_value=("CLARIFY", response)
-            ):
-                await room.submit(p["question"], {})
+    def test_an_unfinished_sentence_sends_nothing_and_joins_the_next_one(self):
+        # "Et ajoute aussi…" stops before its end: nothing is sent or said, and the rest is read with it
+        async def working(room, p):
+            job, seen, gate = room.job, [], asyncio.Event()
+            with watch_router(seen), waiting_for_the_rest(room, gate):
+                sid = room.seq + 1
+                await room.submit(p["start"], {})
                 await settle()
-            self.assertEqual(receipts(room, 2)[-1], "Rien lancé")
-            self.assertEqual(spoken(room), [response])
-            self.assertEqual(room.ag.steered, [])
-            self.assertFalse(room.recent_side)
-            self.assertFalse(room.reference_questions)
-            self.assertTrue(room.job.running)
-            await room.submit(p["fix"], {})
-            await settle()
-            self.assertEqual(room.ag.steered[-1][0], p["fix"])
+                self.assertEqual(receipts(room, sid), ["J’écoute la suite…"])
+                self.assertEqual((room.ag.steered, room.ag.asked, spoken(room)), ([], [p["task"]], []))
+                self.assertTrue(room.pending.empty() and job.running)
+                self.assertEqual((room.recent_side, room.reference_questions), ([], []))
+                await room.submit(REST[sl.lang()], {})
+                await settle()
+                self.assertEqual([text for text, _ in seen], [p["start"], p["joined"]])
+                self.assertEqual([text for text, _ in room.ag.steered], [p["joined"]])
+                self.assertEqual(list(job.corrections), [p["joined"]])
+                self.assertEqual(receipts(room, sid + 1)[-1], "Pris en charge")
+                gate.set()  # the wait is over: a fragment already joined is not read again
+                await settle()
+            self.assertEqual(len(seen), 2)
+            self.assertIsNone(room.held)
+
+        async def idle(room, p):
             await finish(room)
+            gate = asyncio.Event()
+            with waiting_for_the_rest(room, gate):
+                await room.submit(p["start"], {})
+                await settle()
+                self.assertEqual(room.ag.asked, [p["task"]])
+                await room.submit(REST[sl.lang()], {})
+                await settle()
+                gate.set()
+                await settle()
+            self.assertEqual(room.ag.asked, [p["task"], p["joined"]])
+
+        with phrases(**FRAGMENT):
+            self.both(working)
+            self.both(idle)
+
+    def test_a_sentence_left_unfinished_is_read_again_once_the_person_stops(self):
+        # nothing follows: on the same turn, the model reads it again knowing the person stopped there; a request it
+        # first took for a fragment is not lost, and a fragment again is nothing to act on
+        stopped = "; the person stopped speaking after this sentence"
+
+        cases = (
+            ({"fr": "Alors euh, crée le fichier notes.txt", "en": "So um, make the file notes.txt"}, "WORK"),
+            ({"fr": "Je voudrais que tu", "en": "I'd like you to"}, "UNFINISHED"),
+        )
+
+        async def scenario(room, p):
+            await finish(room)
+            for said, again in cases:
+                text, states = said[sl.lang()], []
+
+                async def route(h, sentence, state):
+                    states.append(state)
+                    return ("UNFINISHED" if len(states) == 1 else again), 0.9
+
+                gate = asyncio.Event()
+                with mock.patch.object(conduct.router, "route", route), waiting_for_the_rest(room, gate):
+                    sid = room.seq + 1
+                    await room.submit(text, {})
+                    await settle()
+                    self.assertEqual(receipts(room, sid), ["J’écoute la suite…"])
+                    self.assertEqual(len(states), 1)
+                    gate.set()  # nothing followed
+                    await settle()
+                self.assertEqual(room.seq, sid)  # the same turn, and one bubble for it
+                self.assertEqual([d["id"] for k, d in room.events if k == "user"].count(sid), 1)
+                self.assertEqual(len(states), 2)
+                self.assertFalse(states[0].endswith(stopped))
+                self.assertEqual(states[1], states[0] + stopped)
+                self.assertIsNone(room.held)
+                if again == "WORK":
+                    self.assertEqual(room.ag.asked[-1], text)
+                    self.assertIn("Prise en charge…", receipts(room, sid))
+                else:
+                    self.assertEqual(receipts(room, sid)[-1], "Vu")
+                    self.assertEqual(len(room.ag.asked), 2)  # the task, then the request read again
+                    self.assertEqual(room.ag.steered, [])
 
         self.both(scenario)
+
+    def test_an_unfinished_sentence_waits_while_the_person_still_speaks(self):
+        # the microphone hears the person again: the fragment keeps waiting and what follows joins it, within 12 s
+        async def scenario(room, p):
+            for late in (False, True):
+                seen, gate = [], asyncio.Event()
+                with watch_router(seen), waiting_for_the_rest(room, gate):
+                    room.listener.active = True
+                    await room.submit(p["start"], {})
+                    await settle()
+                    gate.set()  # the wait is over while the person speaks
+                    await settle()
+                    self.assertIsNotNone(room.held)
+                    self.assertEqual(len(seen), 1)
+                    room.listener.active = False
+                    clock = SimpleNamespace(monotonic=lambda: time.monotonic() + (30 if late else 0),
+                                            localtime=time.localtime)
+                    with mock.patch.object(conduct, "time", clock):
+                        await room.submit(p["rest"], {})
+                        await settle()
+                self.assertEqual([text for text, _ in seen], [p["start"], p["rest"] if late else p["joined"]])
+                self.assertEqual(room.ag.steered[-1][0], p["rest"] if late else p["joined"])
+                self.assertIsNone(room.held)
+
+        with phrases(**FRAGMENT, rest=("ADD", REST["fr"], REST["en"])):
+            self.both(scenario)
 
     def test_silence_keeps_work_running_and_mutes_final_answer(self):
         async def scenario(room, p):
@@ -495,31 +661,186 @@ class ConductRoutingTest(unittest.TestCase):
             ):
                 asyncio.run(scenario(started))
 
-    def test_stop_needs_confirmation_and_only_yes_cancels(self):
+    def test_stop_while_working_stops_everything_at_once_without_a_question(self):
+        # the voice, the running task and the task waiting after it stop now, without a confirmation question
         async def scenario(room, p):
             job = room.job
+            await room.submit(p["later"], {})
+            await settle()
+            waiting = room.seq
+            self.assertEqual(receipts(room, waiting)[-1], "En attente")
+            spoken(room)
+            sid = room.seq + 1
             await room.submit(p["stop"], {})
-            await settle()
-            self.assertEqual(receipts(room, 2)[-1], "À confirmer")
-            self.assertIsNotNone(room.confirm)
-            await room.submit(p["no"], {})
-            await settle()
-            self.assertIn(("note", {"text": "Le travail continue"}), room.events)
-            self.assertEqual(room.ag.stopped, 0)
-            self.assertTrue(job.running)
-            await room.submit(p["stop"], {})
-            await settle()
-            await room.submit(p["yes"], {})
             await settle()
             self.assertEqual(room.ag.stopped, 1)
             self.assertTrue(job.aborted)
-            self.assertFalse(job.running or job.success)
-            self.assertEqual(
-                job.state(),
-                "Interruption confirmée. Les actions déjà faites restent en place.",
-            )
+            self.assertFalse(job.running or job.success or room.busy)
+            self.assertEqual(job.state(), "D’accord, j’arrête.")
+            self.assertEqual(receipts(room, waiting)[-1], "Annulé avant envoi")
+            self.assertTrue(room.pending.empty())
+            self.assertEqual(spoken(room), ["D’accord, j’arrête."])
+            said = [d["text"] for k, d in room.events if k == "part" and d["id"] == sid]
+            self.assertEqual(said, ["D’accord, j’arrête."])  # no question
+            self.assertEqual(room.ag.asked, [p["task"]])
+            # the router is told what was stopped
+            self.assertEqual(room.state_line(), "idle; stopped before: " + json.dumps(p["task"], ensure_ascii=False))
 
         self.both(scenario)
+
+    def test_stop_when_nothing_runs_silences_and_says_so(self):
+        async def scenario(room, p):
+            preserving_cut(room)
+            await finish(room)
+            spoken(room)
+            room.playback.begin(0).text = EARLIER  # an answer not heard yet
+            sid = room.seq + 1
+            await room.submit(p["stop"], {})
+            await settle()
+            self.assertEqual(receipts(room, sid), ["Arrêté"])
+            self.assertEqual(spoken(room), ["D’accord, j’arrête."])
+            self.assertFalse(room.playback.ready())
+            self.assertEqual((room.ag.stopped, room.ag.asked), (0, [p["task"]]))
+            self.assertIn(("event", "D’accord, j’arrête."), room.mem.log)
+
+        self.both(scenario)
+
+    def test_a_change_of_voice_or_a_stop_is_done_at_once_without_a_cue(self):
+        # no "one moment" cue before them: the code acts on the label itself
+        async def scenario(room, p):
+            names = []
+
+            class Recorder(Cues):
+                def schedule(self, room_, job, name, *args, **kwargs):
+                    names.append(name)
+
+            room.cues = Recorder()
+            for key in ("mute", "unmute", "stop"):
+                await room.submit(p[key], {})
+                await settle()
+            self.assertEqual(names, [])
+            self.assertEqual(room.ag.stopped, 1)
+
+        self.both(scenario)
+
+    def test_nothing_to_act_on_is_seen_and_sends_nothing(self):
+        # words said to someone else: "Vu" under them, nothing sent, nothing said, whether Live works or not
+        aside = dict(aside=("NOTHING", "Chérie, tu as vu mes clés ?", "Honey, have you seen my keys?"))
+
+        async def working(room, p):
+            sid = room.seq + 1
+            await room.submit(p["aside"], {})
+            await settle()
+            self.assertEqual(receipts(room, sid), ["Vu"])
+            self.assertEqual((room.ag.steered, room.ag.asked, spoken(room)), ([], [p["task"]], []))
+            self.assertTrue(room.pending.empty())
+            await finish(room)
+            self.assertEqual(spoken(room), [DONE])  # the answer on its way is still heard, on this turn
+
+        async def idle(room, p):
+            await finish(room)
+            spoken(room)
+            sid = room.seq + 1
+            await room.submit(p["aside"], {})
+            await settle()
+            self.assertEqual(receipts(room, sid), ["Vu"])
+            self.assertEqual((room.ag.asked, spoken(room)), ([p["task"]], []))
+            self.assertTrue(room.pending.empty())
+
+        with phrases(**aside):
+            self.both(working)
+            self.both(idle)
+
+    def test_a_request_to_be_told_is_promised_and_answered(self):
+        notify = dict(notify=("NOTIFY", "Préviens-moi quand c’est fini.", "Let me know when it's done."))
+
+        async def scenario(room, p):
+            promise = {"fr": "D’accord, je te préviens dès que c’est fini.", "en": "Sure, I'll tell you when it's done."}
+
+            async def answering(h, text, obs, kind, metric=None):
+                ROUTED.append((text, obs))
+                await obs["reading"]()
+                return kind, promise[sl.lang()]
+
+            with mock.patch.object(conduct.side, "compose", answering):
+                sid = room.seq + 1
+                await room.submit(p["notify"], {})
+                await settle()
+            text, obs = ROUTED[-1]
+            self.assertEqual((text, obs["front"]), (p["notify"], "NOTIFY"))
+            self.assertTrue(room.job.promised)
+            self.assertIn("Promise: tell the person when this task is finished.", room.state_card())
+            self.assertEqual(receipts(room, sid)[-1], "Répondu")
+            self.assertEqual(spoken(room), [promise[sl.lang()]])
+            self.assertEqual((room.ag.steered, room.ag.asked), ([], [p["task"]]))
+
+        with phrases(**notify):
+            self.both(scenario)
+
+    def test_a_long_answer_is_read_up_to_two_sentences_unless_all_is_asked(self):
+        long = "One. Two. Three. Four."
+
+        async def cut(room, p):
+            room.ag.rewrite = [("part", long), ("visible", [long])]
+            await finish(room)
+            self.assertEqual(spoken(room), ["One. ", "Two. ", "La suite est à l’écran."])
+            self.assertIn(("part", {"id": 1, "text": long, "role": "work"}), room.events)  # the screen keeps it all
+            sid = room.seq + 1
+            await room.submit(p["read"], {})  # nothing runs: the last answer is read in full
+            await settle()
+            self.assertEqual(receipts(room, sid), ["Répondu"])
+            self.assertEqual("".join(spoken(room)), long)
+            self.assertEqual(room.ag.asked, [p["task"]])
+
+        async def whole(room, p):
+            room.ag.rewrite = [("part", long), ("visible", [long])]
+            sid = room.seq + 1
+            await room.submit(p["read"], {})  # while it works: the answer on its way is read in full, on this turn
+            await settle()
+            self.assertEqual((receipts(room, sid), room.job.voice), (["Répondu"], sid))
+            await finish(room)
+            self.assertEqual("".join(spoken(room)), long)
+            self.assertEqual((room.ag.steered, room.ag.asked), ([], [p["task"]]))
+
+        with phrases(read=("READ", "Lis-moi tout.", "Read it all.")):
+            self.both(cut)
+            self.both(whole)
+
+    def test_an_idle_status_or_promise_without_an_answer_is_never_sent(self):
+        # "a status question: answered, nothing is sent"; here the voice had no answer (a timeout, UNKNOWN)
+        async def scenario(room, p):
+            await finish(room)
+            for key in ("status", "notify"):
+                with self.subTest(said=p[key]):
+                    await room.submit(p[key], {})
+                    await settle()
+                    self.assertEqual(room.ag.asked, [p["task"]])
+
+        with phrases(notify=("NOTIFY", "Préviens-moi quand c’est fini.", "Let me know when it's done.")):
+            self.both(scenario)
+
+
+class Speakable(unittest.TestCase):
+    """What the voice says of a link or a path: the screen shows them, the voice never spells them."""
+
+    def test_links_and_paths_are_never_spoken(self):
+        for text, said in (
+            ("Voici le lien https://example.org/page?x=1.", "Voici le lien, à l’écran."),
+            ("Regarde https://example.org, c’est prêt.", "Regarde le lien affiché, c’est prêt."),
+            ("Va sur www.example.org !", "Va sur le lien affiché !"),
+            ("Le fichier `/home/x/Alzeo Live/notes.txt` est prêt.", "Le fichier notes.txt est prêt."),
+            ("Dans ~/docs/plan.md tu verras.", "Dans plan.md tu verras."),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(conduct.speakable(text), said)
+        plain = "Aucun lien ici. 3/4 des tests passent."
+        self.assertIs(conduct.speakable(plain), plain)
+        passage = object()
+        out = conduct.speakable(conduct.Segment("Voir https://example.org.", passage))
+        self.assertEqual((str(out), out.passage), ("Voir le lien affiché.", passage))  # still the same answer
+
+    def test_a_path_that_ends_the_sentence_keeps_its_full_stop(self):
+        self.assertEqual(conduct.speakable("J’ai écrit /home/u/projet/notes.txt."), "J’ai écrit notes.txt.")
 
 
 FIRST, SECOND = "First sentence. ", "Second sentence."
@@ -528,8 +849,9 @@ EARLIER = "Earlier answer."
 # Accord flou et consigne utile qui commencent tous deux par « oui ».
 VAGUE = {"fr": "Oui, vas-y.", "en": "Yes, go ahead."}
 USEFUL = {"fr": "Oui, mets violet.", "en": "Yes, use purple."}
-ASK = "Dois-je interrompre le travail ? Dis oui ou non."
-PAUSE = {"fr": "Attends, tais-toi.", "en": "Hold on, be quiet."}
+# What the voice says from the state card, when nothing runs or while the answer is written.
+IDLE_STATUS = "Je suis disponible, rien en cours."
+WRITING = "Je rédige ma réponse."
 
 
 def draft():
@@ -593,27 +915,34 @@ def record_rpc(room):
     return calls
 
 
+def voice_says(answer):
+    """side.compose as the model answers from the state card: this answer, whatever the kind."""
+
+    async def composing(h, text, obs, kind, metric=None):
+        ROUTED.append((text, obs))
+        await obs["reading"]()
+        return kind, answer
+
+    return mock.patch.object(conduct.side, "compose", composing)
+
+
 async def defer_via_queue(room, p):
-    """Delay routing a second instruction until the first result is complete."""
+    """The model still reads a second instruction when the first result completes: that result waits to be heard."""
     routing = asyncio.Event()
-
-    async def slow_route(h, text, obs, metric=None):
-        if text == p["later"]:
-            await routing.wait()
-        return await route(h, text, obs, metric)
-
-    with mock.patch.object(conduct.side, "route", slow_route):
+    with watch_router(slow={p["later"]}, gate=routing):
+        submitting = asyncio.create_task(room.submit(p["later"], {}))
         try:
-            await room.submit(p["later"], {})
             await settle()
             await finish(room)
         finally:
             routing.set()
+            await submitting
             await settle()
 
 
 class ConductInterruptionTest(unittest.TestCase):
     def test_reply_completing_during_spoken_resume_is_delivered_once(self):
+        # "Tu peux reparler." while the answer is still written: the answer completes while the model reads the sentence
         def scenario_for(heard):
             async def scenario(room, p):
                 preserving_cut(room)
@@ -623,24 +952,12 @@ class ConductInterruptionTest(unittest.TestCase):
                 self.assertTrue(reached.is_set())
                 queued = drain(room)
                 room.playback.sent(9, queued[0][1])
-                await room.submit(p["pause"], {})
-                await settle()
                 if heard == "before":
                     room.playback.played(9)
                 routed = asyncio.Event()
-
-                async def unmute(h, text, obs, metric=None):
-                    await routed.wait()
-                    return "VOIX", ""
-
-                with (
-                    mock.patch.object(conduct.front, "destination", return_value="VOIX"),
-                    mock.patch.object(conduct.side, "route", unmute),
-                ):
+                with watch_router(slow={p["unmute"]}, gate=routed):
+                    submitting = asyncio.create_task(room.submit(p["unmute"], {}))
                     try:
-                        await room.submit(
-                            "Tu peux reparler." if sl.lang() == "fr" else "You can talk again.", {}
-                        )
                         await settle()
                         self.assertTrue(room.busy)
                         release.set()
@@ -651,6 +968,7 @@ class ConductInterruptionTest(unittest.TestCase):
                     finally:
                         release.set()
                         routed.set()
+                        await submitting
                         await settle()
                 reply = "".join(str(x) for _, x in drain(room))
                 self.assertEqual(reply.count(ANSWER), 0 if heard else 1, reply)
@@ -661,59 +979,11 @@ class ConductInterruptionTest(unittest.TestCase):
 
         for heard in ("before", "during", None):
             with self.subTest(heard=heard):
-                self.with_pause(scenario_for(heard))
-
-    def test_explicit_resume_can_recover_an_unheard_reply_during_a_pause(self):
-        def scenario_for(stage, heard=False):
-            async def scenario(room, p):
-                preserving_cut(room)
-                room.ag.rewrite = draft()
-                reached, release = hold(room, "part", role="work", text=SECOND)
-                await finish(room)
-                self.assertTrue(reached.is_set())
-                queued = drain(room)
-                self.assertEqual(len(queued), 1)
-                room.playback.sent(9, queued[0][1])
-                routed = asyncio.Event()
-
-                async def pause(h, text, obs, metric=None):
-                    await routed.wait()
-                    return "PAUSE", ""
-
-                with mock.patch.object(conduct.side, "route", pause):
-                    try:
-                        await room.submit(p["pause"], {})
-                        await settle()
-                        gates = (release, routed) if stage == "routing" else (routed, release)
-                        for gate in gates:
-                            gate.set()
-                            await settle()
-                    finally:
-                        release.set()
-                        routed.set()
-                self.assertFalse(room.busy)
-                self.assertEqual(drain(room), [])
-                self.assertFalse(room.playback.ready())
-                if heard:
-                    room.playback.played(9)  # late browser receipt, after the pause
-                with mock.patch.object(conduct.front, "destination", return_value="VOIX"):
-                    await room.submit(
-                        "Tu peux reparler." if sl.lang() == "fr" else "You can talk again.", {}
-                    )
-                    await settle()
-                reply = "".join(str(x) for _, x in drain(room))
-                self.assertEqual(reply.count(ANSWER), 0 if heard else 1, reply)
-                self.assert_nothing_forwarded(room, p, [])
-                self.assertFalse(room.playback.ready())
-
-            return scenario
-
-        for stage in ("routing", "drafting"):
-            for heard in (False, True):
-                with self.subTest(stage=stage, heard=heard):
-                    self.with_pause(scenario_for(stage, heard))
+                self.both(scenario_for(heard))
 
     def test_resume_while_drafting_after_a_form_closes(self):
+        # muted, then unmuted while the answer is still written, just after a question closed: the final answer is
+        # read in full on the unmute turn, unless its first sentence was heard before the mute
         def scenario_for(heard):
             async def scenario(room, p):
                 preserving_cut(room)
@@ -723,26 +993,25 @@ class ConductInterruptionTest(unittest.TestCase):
                 self.assertTrue(reached.is_set())
                 queued = drain(room)
                 room.playback.sent(9, queued[0][1])
+                if heard:
+                    room.playback.played(9)
                 # Recently closed forms route speech controls directly.
                 room.expired_field = (float("inf"), ())
                 try:
-                    with mock.patch.object(conduct.front, "destination", return_value="PAUSE"):
-                        await room.submit(p["pause"], {})
+                    await room.submit(p["mute"], {})
                     await settle()
+                    self.assertFalse(room.want)
                     self.assertTrue(room.busy)
                     self.assertEqual(drain(room), [])
-                    if heard:
-                        room.playback.played(9)
-                    with mock.patch.object(conduct.front, "destination", return_value="VOIX"):
-                        await room.submit(
-                            "Tu peux reparler." if sl.lang() == "fr" else "You can talk again.", {}
-                        )
+                    await room.submit(p["unmute"], {})
                     await settle()
+                    self.assertTrue(room.want)
+                    self.assertEqual(room.job.voice, room.seq)  # the final answer belongs to the unmute turn
                 finally:
                     release.set()
                 await settle()
                 self.assertFalse(room.busy)
-                reply = "".join(str(x) for _, x in drain(room))
+                reply = "".join(str(x) for sid, x in drain(room) if sid == room.seq)
                 self.assertEqual(reply.count(ANSWER), 0 if heard else 1, reply)
                 self.assert_nothing_forwarded(room, p, [])
                 self.assertFalse(room.playback.ready())
@@ -751,71 +1020,41 @@ class ConductInterruptionTest(unittest.TestCase):
 
         for heard in (False, True):
             with self.subTest(heard=heard):
-                self.with_pause(scenario_for(heard))
+                self.both(scenario_for(heard))
 
-    def test_later_voice_enable_does_not_revive_a_stale_paused_reply(self):
+    def test_later_voice_enable_does_not_revive_a_stale_reply(self):
         async def scenario(room, p):
             preserving_cut(room)
             room.playback.begin(0).text = EARLIER
-            await room.submit(p["pause"], {})
+            await room.submit(p["mute"], {})
             await settle()
             await room.submit(p["status"], {})
             await settle()
             await finish(room)
             drain(room)
-            with mock.patch.object(conduct.front, "destination", return_value="VOIX"):
-                await room.submit(
-                    "Tu peux reparler." if sl.lang() == "fr" else "You can talk again.", {}
-                )
-                await settle()
+            await room.submit(p["unmute"], {})
+            await settle()
             self.assertNotIn(EARLIER, "".join(str(x) for _, x in drain(room)))
             self.assert_nothing_forwarded(room, p, [])
 
-        self.with_pause(scenario)
+        self.both(scenario)
 
     def test_resume_with_another_voice_request_in_flight_reads_the_result_once(self):
+        # the final answer was queued but never played; "Tu peux reparler." while another question is in flight
         async def scenario(room, p):
             preserving_cut(room)
-            await room.submit(p["pause"], {})
-            await settle()
             await finish(room)
-            self.assertTrue(room.playback.ready())
             drain(room)
             room.side_ids.add(2)
-            resume = "Tu peux reparler." if sl.lang() == "fr" else "You can talk again."
-            with (
-                mock.patch.object(conduct.front, "destination", return_value="VOIX"),
-                mock.patch.object(conduct.side, "route", return_value=("VOIX", "")),
-            ):
-                await room.submit(resume, {})
-                await settle()
+            await room.submit(p["unmute"], {})
+            await settle()
             room.side_ids.discard(2)
             heard = "".join(str(x) for _, x in drain(room))
             self.assertEqual(heard.count(DONE), 1, heard)
             self.assertFalse(room.playback.ready())
             self.assert_nothing_forwarded(room, p, [])
 
-        self.with_pause(scenario)
-
-    def test_resume_after_pause_keeps_the_unheard_final_answer(self):
-        async def scenario(room, p):
-            preserving_cut(room)
-            await room.submit(p["pause"], {})
-            await settle()
-            await finish(room)
-            self.assertFalse(room.busy)
-            self.assertTrue(room.playback.ready())
-            drain(room)
-            resume = "Tu peux reparler." if sl.lang() == "fr" else "You can talk again."
-            with mock.patch.object(conduct.front, "destination", return_value="VOIX"):
-                await room.submit(resume, {})
-                await settle()
-            heard = "".join(str(x) for _, x in drain(room))
-            self.assertEqual(heard.count(DONE), 1, heard)
-            self.assertFalse(room.playback.ready())
-            self.assert_nothing_forwarded(room, p, [])
-
-        self.with_pause(scenario)
+        self.both(scenario)
 
     def test_spoken_yes_during_permission_while_drafting_reads_once(self):
         async def scenario(room, p):
@@ -844,16 +1083,17 @@ class ConductInterruptionTest(unittest.TestCase):
                 self.assertTrue(room.playback.ready())
                 await room.submit(p[key], {})
                 await settle()
-                await room.submit(p["status"], {})
-                await settle()
+                with mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value=IDLE_STATUS)):
+                    await room.submit(p["status"], {})
+                    await settle()
                 self.assertNotIn(DONE, "".join(str(x) for _, x in drain(room)))
                 self.assertFalse(room.playback.ready())
 
             return scenario
 
-        for key in ("pause", "mute"):
+        for key in ("mute", "stop"):
             with self.subTest(silence=key):
-                self.with_pause(scenario_for(key))
+                self.both(scenario_for(key))
 
     def test_queue_result_announced_once_then_never_replayed(self):
         async def scenario(room, p):
@@ -879,14 +1119,6 @@ class ConductInterruptionTest(unittest.TestCase):
     both = ConductRoutingTest.both
     session = ConductRoutingTest.session
 
-    def with_pause(self, scenario):
-        with (
-            mock.patch.dict(LABELS, pause="PAUSE"),
-            mock.patch.dict(PHRASES["fr"], pause=PAUSE["fr"]),
-            mock.patch.dict(PHRASES["en"], pause=PAUSE["en"]),
-        ):
-            self.both(scenario)
-
     def assert_nothing_forwarded(self, room, p, calls):
         # Ni nouvelle tâche, ni consigne, ni réponse de permission envoyée par Conduct.
         self.assertEqual(room.ag.asked, [p["task"]])
@@ -899,14 +1131,14 @@ class ConductInterruptionTest(unittest.TestCase):
         async def scenario(room, p):
             await finish(room)
             self.assertFalse(room.busy)
-            with mock.patch.object(conduct.front, "destination", return_value="REMEMBER"):
-                await room.submit(p["question"], {})
-                await settle()
+            await room.submit(p["question"], {})
+            await settle()
             self.assertFalse(room.busy)
             self.assertEqual(room.ag.asked, [p["task"]])
-            self.assertEqual(receipts(room, room.seq)[-1], "Répondu, rien lancé")
+            self.assertEqual(receipts(room, room.seq)[-1], "Répondu")
 
-        self.both(scenario)
+        with mock.patch.dict(LABELS, question="RECALL"):
+            self.both(scenario)
 
     def test_status_while_drafting_hands_the_whole_answer_to_the_new_turn(self):
         async def scenario(room, p):
@@ -915,14 +1147,15 @@ class ConductInterruptionTest(unittest.TestCase):
             await finish(room)
             self.assertTrue(reached.is_set())
             self.assertEqual([(sid, str(x)) for sid, x in drain(room)], [(1, FIRST)])
-            await room.submit(p["status"], {})
-            await settle()
+            with voice_says(WRITING):
+                await room.submit(p["status"], {})
+                await settle()
             release.set()
             await settle()
             self.assertFalse(room.busy)
             self.assertEqual(room.job.visible, ANSWER)
             heard = [str(x) for sid, x in drain(room) if sid == room.seq]
-            self.assertEqual("".join(heard), "Je rédige ma réponse." + ANSWER)
+            self.assertEqual("".join(heard), WRITING + ANSWER)
 
         self.both(scenario)
 
@@ -945,32 +1178,36 @@ class ConductInterruptionTest(unittest.TestCase):
         self.both(scenario)
 
     def test_final_answer_during_status_routing_is_spoken_once(self):
-        async def scenario(room, p):
-            room.ag.rewrite = draft()
-            reached, release = hold(room, "part", role="work", text=SECOND)
-            routing = asyncio.Event()
+        # the final answer arrives while the model reads the status question, or while the voice composes its answer
+        def scenario_for(stage):
+            async def scenario(room, p):
+                room.ag.rewrite = draft()
+                reached, release = hold(room, "part", role="work", text=SECOND)
+                routing, submitting = asyncio.Event(), None
+                slow = (watch_router(slow={p["status"]}, gate=routing) if stage == "router"
+                        else slow_voice({p["status"]}, routing))
+                with slow:
+                    try:
+                        await finish(room)
+                        drain(room)
+                        submitting = asyncio.create_task(room.submit(p["status"], {}))
+                        await settle()  # la question est encore en cours de routage
+                        release.set()
+                        await settle()  # la réponse finale arrive pendant ce routage
+                        self.assertFalse(room.busy)
+                    finally:
+                        routing.set()  # sinon la fixture attendrait la tâche secondaire indéfiniment
+                        if submitting:
+                            await submitting
+                        await settle()
+                heard = "".join(str(x) for sid, x in drain(room) if sid == room.seq)
+                self.assertEqual((heard.count(FIRST), heard.count(SECOND)), (1, 1), "réponse absente ou doublée: " + heard)
 
-            async def slow_route(h, text, obs, metric=None):
-                if text == p["status"]:
-                    await routing.wait()
-                return await route(h, text, obs, metric)
+            return scenario
 
-            with mock.patch.object(conduct.side, "route", slow_route):
-                try:
-                    await finish(room)
-                    drain(room)
-                    await room.submit(p["status"], {})
-                    await settle()  # la question est encore en cours de routage
-                    release.set()
-                    await settle()  # la réponse finale arrive pendant ce routage
-                    self.assertFalse(room.busy)
-                finally:
-                    routing.set()  # sinon la fixture attendrait la tâche secondaire indéfiniment
-                    await settle()
-            heard = [str(x) for sid, x in drain(room) if sid == room.seq]
-            self.assertEqual("".join(heard), ANSWER, "réponse absente ou doublée")
-
-        self.both(scenario)
+        for stage in ("router", "voice"):
+            with self.subTest(stage=stage):
+                self.both(scenario_for(stage))
 
     # --- Interruption explicite : pas de relance du même passage ---
 
@@ -982,13 +1219,14 @@ class ConductInterruptionTest(unittest.TestCase):
             routing = asyncio.Event()
             entered = asyncio.Event()
 
-            async def slow_route(h, text, obs, metric=None):
+            async def composing(h, text, obs, kind, metric=None):
                 if text == p["status"] and not entered.is_set():
                     entered.set()
+                    await obs["reading"]()
                     await routing.wait()
-                return await route(h, text, obs, metric)
+                return await compose(h, text, obs, kind, metric)
 
-            with mock.patch.object(conduct.side, "route", slow_route):
+            with mock.patch.object(conduct.side, "compose", composing):
                 try:
                     await finish(room)
                     self.assertTrue(writing.is_set())
@@ -1025,59 +1263,53 @@ class ConductInterruptionTest(unittest.TestCase):
         self.both(scenario)
 
     def test_explicit_interruption_drops_the_preserved_passage(self):
-        def scenario_for(key):
-            async def scenario(room, p):
-                preserving_cut(room)
-                room.playback.begin(0).text = EARLIER
-                await room.submit(p[key], {})
-                await settle()
+        # a stop drops the answer kept for later, and stops the work with it
+        async def scenario(room, p):
+            preserving_cut(room)
+            room.playback.begin(0).text = EARLIER
+            job = room.job
+            await room.submit(p["stop"], {})
+            await settle()
+            with mock.patch.object(conduct.front, "reply", mock.AsyncMock(return_value=IDLE_STATUS)):
                 await room.submit(p["status"], {})
                 await settle()
-                heard = [str(x) for _, x in drain(room)]
-                self.assertFalse(any(EARLIER in h for h in heard), heard)
-                self.assertFalse(room.playback.ready())
-                self.assertEqual(room.ag.stopped, 0)
-                self.assertTrue(room.job.running)
+            heard = [str(x) for _, x in drain(room)]
+            self.assertFalse(any(EARLIER in h for h in heard), heard)
+            self.assertEqual(heard, ["D’accord, j’arrête.", IDLE_STATUS])
+            self.assertFalse(room.playback.ready())
+            self.assertEqual(room.ag.stopped, 1)
+            self.assertTrue(job.aborted)
 
-            return scenario
-
-        for key in ("pause", "stop"):
-            with self.subTest(interruption=key):
-                self.with_pause(scenario_for(key))
+        self.both(scenario)
 
     def test_explicit_interruption_while_drafting_does_not_restart_the_answer(self):
-        def scenario_for(key):
-            async def scenario(room, p):
-                preserving_cut(room)
-                room.ag.rewrite = draft()
-                reached, release = hold(room, "part", role="work", text=SECOND)
-                await finish(room)
-                self.assertTrue(reached.is_set())
-                self.assertEqual([str(x) for _, x in drain(room)], [FIRST])
-                await room.submit(p[key], {})
-                await settle()
-                release.set()
-                await settle()
-                self.assertFalse(room.busy)
-                self.assertEqual(room.job.visible, ANSWER)  # le texte reste affiché
-                heard = [str(x) for _, x in drain(room)]
-                self.assertFalse(
-                    any(FIRST.strip() in h or SECOND.strip() in h for h in heard), heard
-                )
-                self.assertFalse(room.playback.ready())
+        async def scenario(room, p):
+            preserving_cut(room)
+            room.ag.rewrite = draft()
+            reached, release = hold(room, "part", role="work", text=SECOND)
+            await finish(room)
+            self.assertTrue(reached.is_set())
+            self.assertEqual([str(x) for _, x in drain(room)], [FIRST])
+            job = room.job
+            await room.submit(p["stop"], {})
+            await settle()
+            release.set()
+            await settle()
+            self.assertFalse(room.busy)
+            self.assertTrue(job.aborted)
+            self.assertEqual([str(x) for _, x in drain(room)], ["D’accord, j’arrête."])
+            self.assertFalse(room.playback.ready())
+            # what was written before the stop stays on screen
+            self.assertIn(("part", {"id": 1, "text": FIRST, "role": "work"}), room.events)
+            self.assertFalse(any(k == "withdraw" for k, _ in room.events))
 
-            return scenario
-
-        for key in ("pause", "stop"):
-            with self.subTest(interruption=key):
-                self.with_pause(scenario_for(key))
+        self.both(scenario)
 
     # --- Requêtes de permission ---
 
     def test_spoken_yes_or_no_during_permission_is_never_consent(self):
         async def scenario(room, p):
             calls, choice, job = record_rpc(room), open_permission(room), room.job
-            self.assertIsNone(room.confirm)
             for word in (p["yes"], p["no"]):
                 sid = room.seq + 1
                 await room.submit(word, {})
@@ -1098,9 +1330,7 @@ class ConductInterruptionTest(unittest.TestCase):
             await settle()
             queue_id = room.seq
             self.assertEqual(receipts(room, queue_id)[-1], "En attente")
-            await room.submit(p["stop"], {})
-            await settle()
-            await room.submit(p["yes"], {})
+            await room.submit(p["stop"], {})  # done at once: no question to confirm it
             await settle()
             self.assertFalse(job.aborted)
             self.assertEqual(receipts(room, queue_id)[-1], "Annulé avant envoi")
@@ -1179,12 +1409,13 @@ class ConductInterruptionTest(unittest.TestCase):
 
         self.both(scenario)
 
-    def test_confirmed_cancel_during_permission_never_grants_it(self):
+    def test_stop_during_permission_never_grants_it(self):
         async def scenario(room, p):
             calls, choice, job = record_rpc(room), open_permission(room), room.job
             await room.submit(p["stop"], {})
             await settle()
-            await room.submit(p["yes"], {})
+            self.assertEqual(room.ag.stopped, 1)  # at once, without a question
+            await room.submit(p["yes"], {})  # la boîte est toujours à l'écran
             await settle()
             self.assertFalse(choice.done())
             close_permission(room, choice, "reject")
@@ -1223,7 +1454,7 @@ class ConductInterruptionTest(unittest.TestCase):
             writing, release = hold(room, "part", role="work", text=SECOND)
             choosing = asyncio.Event()
 
-            async def slow_choose(h, text):
+            async def failing(h, text, state):  # the model answers late, and without a label
                 if text == p["later"]:
                     await choosing.wait()
                 return None, 0.0
@@ -1231,7 +1462,7 @@ class ConductInterruptionTest(unittest.TestCase):
             await finish(room)
             self.assertTrue(writing.is_set())
             drain(room)
-            with mock.patch.object(conduct.front, "choose", slow_choose):
+            with mock.patch.object(conduct.router, "route", failing):
                 pending = asyncio.create_task(room.submit(p["later"], {}))
                 await settle()
                 release.set()
@@ -1250,23 +1481,7 @@ class ConductInterruptionTest(unittest.TestCase):
     def test_final_answer_during_queue_routing_is_not_destroyed(self):
         async def scenario(room, p):
             preserving_cut(room)
-            routing = asyncio.Event()
-
-            async def slow_route(h, text, obs, metric=None):
-                if text == p["later"]:
-                    await routing.wait()
-                return await route(h, text, obs, metric)
-
-            with mock.patch.object(conduct.side, "route", slow_route):
-                try:
-                    await room.submit(p["later"], {})
-                    await settle()
-                    await finish(room)
-                    routing.set()
-                    await settle()
-                finally:
-                    routing.set()
-                    await settle()
+            await defer_via_queue(room, p)
             drain(room)
             await room.submit(p["status"], {})
             await settle()
@@ -1292,7 +1507,7 @@ class ConductInterruptionTest(unittest.TestCase):
     def with_vague(self, scenario):
         # Pire cas : le routeur classerait ces phrases comme consigne à transmettre.
         with (
-            mock.patch.dict(LABELS, vague="STEER", useful="STEER"),
+            mock.patch.dict(LABELS, vague="ADD", useful="ADD"),
             mock.patch.dict(PHRASES["fr"], vague=VAGUE["fr"], useful=USEFUL["fr"]),
             mock.patch.dict(PHRASES["en"], vague=VAGUE["en"], useful=USEFUL["en"]),
         ):
@@ -1319,40 +1534,6 @@ class ConductInterruptionTest(unittest.TestCase):
                 for text in vague + other:
                     with self.subTest(voice=voice, text=text):
                         self.assertEqual(conduct.assent(text), text in vague)
-
-    def test_vague_yes_to_the_cancel_question_asks_again_and_sends_nothing(self):
-        async def scenario(room, p):
-            calls, job = record_rpc(room), room.job
-            await room.submit(p["stop"], {})
-            await settle()
-            await room.submit(p["vague"], {})
-            await settle()
-            self.assertEqual(receipts(room, room.seq)[-1], "À confirmer")
-            self.assertIn(("part", {"id": room.seq, "text": ASK, "role": "voice"}), room.events)
-            self.assertEqual(room.ag.stopped, 0)
-            self.assertTrue(job.running and not job.aborted)
-            self.assert_nothing_forwarded(room, p, calls)
-            await room.submit(p["yes"], {})  # la question reste armée jusqu’à son échéance
-            await settle()
-            self.assertEqual(room.ag.stopped, 1)
-            self.assertTrue(job.aborted)
-            self.assert_nothing_forwarded(room, p, calls)
-
-        self.with_vague(scenario)
-
-    def test_vague_yes_after_the_task_ended_starts_no_new_job(self):
-        async def scenario(room, p):
-            await room.submit(p["stop"], {})
-            await settle()
-            await finish(room)  # la tâche se termine pendant que la question attend
-            self.assertFalse(room.busy)
-            await room.submit(p["vague"], {})
-            await settle()
-            self.assertEqual(receipts(room, room.seq)[-1], "Rien lancé")
-            self.assertEqual(room.ag.asked, [p["task"]])
-            self.assertTrue(room.pending.empty())
-
-        self.with_vague(scenario)
 
     def test_vague_yes_during_permission_is_neither_consent_nor_work(self):
         async def scenario(room, p):
