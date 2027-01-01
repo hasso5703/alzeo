@@ -59,10 +59,16 @@ OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
   acknowledged once it is received, with an echo of how you ended (“…you
   see?”: “Yes, I see, I'll take it into account.”), varied, in English,
   French, Spanish, Italian, Portuguese and Hindi.
-- **Answers from what is true now.** Status answers come from a state card Live
-  keeps: the time, the running task, the additions received, what finished or
-  stopped. Live says when it does not know how long something will take, and
-  that a task already finished cannot be stopped.
+- **It knows the whole session.** The quick voice answers from the session as
+  it went: what you said, every answer (its own, and the agent's final answers
+  without their code), the agent's steps by kind and file, in order, then what
+  is true now (the time, the running task and its steps, what finished or
+  stopped, the files of the session, what it can and cannot do). It no longer
+  repeats what it just said, follows “and apart from that?”, says when it does
+  not know how long something will take, and that a task already finished
+  cannot be stopped. The session always comes first, in the same order, so the
+  engine reuses it from one answer to the next. The search that picked
+  excerpts for it, and its embedding model, are gone.
 - **Shorter spoken results.** A long result is read up to two sentences, and
   the rest stays on screen. Links, file paths, hashes and identifiers are never
   read out.
@@ -70,10 +76,21 @@ OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
   starts with “Relay” (“Relais” in French) is answered without starting work.
 - OpenCode knows that the recent exchanges above a request are added by Live,
   not typed by you, and that it has seen them.
+- While you speak, your words appear in your own bubble and are replaced there
+  by the final recognition. A short word the final recognition reads in another
+  language (“Oui.” heard as English “We.”) keeps the draft of this
+  conversation's recognizer.
 - The voice's instructions are written once, in English, with examples in the
   language you speak. Errors say what happened instead of asking you to
   rephrase. In the default folder, OpenCode knows its working folder, today's
   date and where Alzeo's code is.
+
+### Updating
+
+At its first start after the update, Live prepares its models in a new folder:
+the memory search's model is no longer downloaded. With the speech lane (the
+default), Qwen3-ASR and Kokoro are reused from it and about 130 MB of speech
+models download; without the speech lane, about 2.9 GB.
 
 ### A dark Live screen
 

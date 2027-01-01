@@ -168,10 +168,11 @@ replies again, ask it to speak. Check the label under your words to see what
 Live did with them.
 
 OpenCode runs the task. A separate request to the same Nano model answers you
-at once, whether OpenCode works or not, from a state card Live keeps (the time,
-the running task, the additions received, what finished or stopped), recent
-tool results and relevant parts of this conversation. It can miss details of a
-long session. A correction cannot undo an action that already ran.
+at once, whether OpenCode works or not. It reads the session as it went (what
+you said, every answer, the agent's steps), then what is true now (the time,
+the running task, what finished or stopped, the files of the session). It does
+not see the contents of the files. A very long session keeps its most recent
+part. A correction cannot undo an action that already ran.
 
 One classifier on the Nano reads each sentence with what Live is doing:
 
