@@ -858,6 +858,12 @@ class Conduct:
             if label == "UNFINISHED" and not exact:
                 await self.hold(sid, txt, t)  # the answer is not finished yet: it waits for the rest like any sentence
                 return
+            if label == "AGAIN" and not exact:  # not read: never sent as the agent's answer on a guess
+                self.note("Person", txt, "not read: asked to say it again")
+                await self.receipt(sid, tr("Rien lancé"))
+                await self.immediate(sid, tr("Je n’ai pas pu traiter cette phrase. Redis-la."), t)
+                await self.final(sid)
+                return
             if label == "NOTHING" and not exact:  # said to someone else, or a lone "euh": never the agent's answer
                 self.note("Person", txt, HEARD_AS["NOTHING"])
                 self.deliver_deferred(sid, t)
@@ -885,8 +891,8 @@ class Conduct:
         # A sentence that opens with a name goes to it: "OpenCode, ..." to the agent as said, "Relais, ..." is answered
         # by the quick voice, which never starts work.
         to = address.addressee(txt) if self.form is None else None
-        if to == "relay" and "opencode" in address.flat(txt).replace(" ", ""):
-            to = "agent"  # "Relais, dis à OpenCode de…" asks to pass it on: it goes to OpenCode as said
+        if to == "relay" and label in ("WORK", "ADD") and "opencode" in address.flat(txt).replace(" ", ""):
+            to = "agent"  # "Relais, dis à OpenCode de…" asks to pass work on ("Relais, c'est quoi OpenCode ?" stays)
         if to == "agent" and label not in ("STOP", "MUTE", "UNMUTE", "WORK", "UNFINISHED"):
             label = "ADD" if working else "WORK"
         elif to == "relay" and label in ("WORK", "ADD"):

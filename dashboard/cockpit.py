@@ -13015,7 +13015,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     LOGIN_FAILS[who].remove(now)
                 except (KeyError, ValueError):
                     pass
-            tok = make_token("sesl" if remember else "sess", born, own=born is not None)
+            # every sign-in its own session, 12 hours too: two of one second were one token, and the sign-out of
+            # one refused the other's codes (CodeRabbit review of v1.79.0)
+            tok = make_token("sesl" if remember else "sess", born, own=True)
             if by_key and code:
                 spend_code(code)      # a link's code left in its field, signed in by key: spent, not left valid
             body = json.dumps({"ok": True}).encode()

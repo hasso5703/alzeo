@@ -444,6 +444,13 @@ class Login(Base):
                 self.assertEqual(st, 200)
                 self.assertEqual(self.req("POST", "/api/login", {"code": code})[0], 403)
 
+    def test_two_short_sign_ins_of_one_second_are_two_sessions(self):
+        # one token for both: the sign-out of one refused the other's codes
+        with mock.patch.object(self.cp.time, "time", return_value=1798800000.2):
+            first = self.req("POST", "/api/login", {"key": API_KEY})[1].get("Set-Cookie", "").split(";")[0]
+            second = self.req("POST", "/api/login", {"key": API_KEY})[1].get("Set-Cookie", "").split(";")[0]
+        self.assertNotEqual(first, second)
+
     def test_a_sign_out_refuses_its_codes_even_when_the_file_cannot_be_written(self):
         # the codes file's lock was held, or a draw was still on its way: the codes stayed, and signed in
         for remember in (True, False):
@@ -580,8 +587,8 @@ class Login(Base):
 class Cookies(Base):
     def test_a_forged_signature_is_rejected(self):
         good = self.login().split("=", 1)[1]
-        kind, ts, sig = good.split(":")
-        bad = f"{kind}:{ts}:{'0' * len(sig)}"
+        *head, sig = good.split(":")  # kind, time (and its own nonce), then the signature
+        bad = ":".join(head) + ":" + "0" * len(sig)
         st, _, _ = self.req("GET", "/api/state", cookie=f"cockpit={bad}")
         self.assertEqual(st, 401)
 

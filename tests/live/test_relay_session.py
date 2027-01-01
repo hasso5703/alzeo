@@ -324,6 +324,34 @@ class AfterTheWork(unittest.TestCase):
 
         self.both(scenario)
 
+    def test_a_relay_named_question_about_opencode_is_answered_not_sent(self):
+        async def idle(room, p):
+            text = {"fr": "Relais, c’est quoi OpenCode ?", "en": "Relay, what is OpenCode?"}
+            with named.router("TALK"):
+                await room.submit(text[sl.lang()], {})
+                await settle()
+            self.assertEqual(room.ag.asked, [])
+
+        with mock.patch.object(type(self), "session", named.idle_session):
+            self.both(idle)
+
+    def test_an_unread_sentence_is_never_the_agent_s_answer(self):
+        async def scenario(room, p):
+            room.form = ({"id": "f1", "fields": [{"description": "Quel nom ?", "options": []}]}, 0, {}, room.job)
+            answered = []
+
+            async def on_form(sid, text, t):
+                answered.append(text)
+
+            failing = mock.patch.object(conduct.router.decider, "infer", mock.AsyncMock(side_effect=ValueError("read")))
+            with mock.patch.object(room, "on_form", on_form), failing:
+                await room.submit("Appelle-le notes.", {})
+                await settle()
+            self.assertEqual(answered, [])
+            self.assertEqual(receipts(room, room.seq), ["Rien lancé"])
+
+        self.both(scenario)
+
     def test_a_relay_named_request_to_pass_work_on_reaches_opencode(self):
         async def idle(room, p):
             text = {"fr": "Relais, dis à OpenCode de créer notes.txt.", "en": "Relay, tell OpenCode to create notes.txt."}

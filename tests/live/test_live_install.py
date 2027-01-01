@@ -333,8 +333,11 @@ class Status(Base):
             mock.patch.object(I.live_client, "plan", return_value=client),
         ):
             info = I.inspect(home, speech)
+            (old / "models/a.bin").unlink()
+            without = I.inspect(home, speech)
         (row,) = info["models"]
         self.assertEqual((row["download"], row["reuse"]), (0, len(DATA)))
+        self.assertEqual(without["required"] - info["required"], len(DATA))  # no space asked for a linked file
 
     def test_status_after_a_cut_and_indexed_inputs(self):
         home, speech = self.tmp / "home", self.tmp / "speech"
