@@ -157,7 +157,7 @@ def trace_exception(loop, context):
 # what the test trace keeps of an event: never audio, a key or a file's content
 TRACED = {"id", "text", "draft", "role", "tag", "serial", "tts", "total", "listening", "stats", "piece", "running",
           "queued", "voice", "value", "name", "label", "ref", "ok", "code", "state", "busy", "unconfirmed", "play",
-          "during", "dropped", "metrics", "left", "reason"}
+          "during", "dropped", "metrics", "left", "reason", "replaces"}
 
 
 class Room(Conduct):

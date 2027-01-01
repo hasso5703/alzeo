@@ -452,6 +452,9 @@ class ConductRoutingTest(unittest.TestCase):
                 self.assertEqual([text for text, _ in room.ag.steered], [p["joined"]])
                 self.assertEqual(list(job.corrections), [p["joined"]])
                 self.assertEqual(receipts(room, sid + 1)[-1], "Pris en charge")
+                # on the page, the joined sentence completes the unfinished one's bubble instead of adding one
+                users = [data for kind, data in room.events if kind == "user"]
+                self.assertEqual([(u["id"], u.get("replaces")) for u in users][-2:], [(sid, None), (sid + 1, sid)])
                 gate.set()  # the wait is over: a fragment already joined is not read again
                 await settle()
             self.assertEqual(len(seen), 2)

@@ -686,11 +686,13 @@ class Conduct:
                 return
             sid = released
         else:
+            replaces = None
             if self.held:
-                before, at = self.held
+                before, at, held_sid = self.held
                 self.held = None
                 if t - at < 12:
                     txt = before.rstrip(" .…") + " " + txt.lstrip()
+                    replaces = held_sid  # the page completes that bubble instead of adding one
             self.seq += 1
             sid = self.seq
             await self.cut(preserve=True)
@@ -709,6 +711,7 @@ class Conduct:
                 text=txt,
                 stats=stats,
                 listening=self.recognizing and self.listener.active,
+                replaces=replaces,
             )
         plain = address.bare(txt)
         if action(plain) == "cancel":
@@ -926,7 +929,7 @@ class Conduct:
         """An unfinished sentence waits for the rest: nothing is sent; the next sentence within a few seconds joins it
         (decision: hesitations and fragments never go to the agent alone). When nothing follows, the model reads it
         again knowing that the person stopped there: a request it first took for a fragment is not lost."""
-        held = self.held = (txt, time.monotonic())
+        held = self.held = (txt, time.monotonic(), sid)
         await self.receipt(sid, tr("J’écoute la suite…"))
         if self.job and self.job.running:
             self.job.voice = sid

@@ -971,9 +971,17 @@
           }
           s.orders ??= new Map();
           {
-            // the final recognition takes the place of the draft written while the person spoke
+            // the final recognition takes the place of the draft written while the person spoke; a sentence that
+            // completes an unfinished one takes that one's bubble
             let turn = null;
-            if (s.draftRow?.isConnected) {
+            const before = m.replaces != null ? s.orders.get(m.replaces) : null;
+            if (before?.isConnected) {
+              dropDraft(s);
+              s.orders.delete(m.replaces);
+              turn = before;
+              delete turn.dataset.delivery;
+              turn.textContent = m.text;
+            } else if (s.draftRow?.isConnected) {
               turn = s.draftRow;
               s.draftRow = null;
               turn.className = 'msg you';
