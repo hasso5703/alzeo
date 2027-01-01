@@ -50,10 +50,12 @@ def speakable(txt):
         return core.rstrip("/").rsplit("/", 1)[-1] + m.group(0)[len(core):]  # a folder ("/srv/data/reports/"): its name
 
     out = PATH.sub(last_name, out).replace("`", "")
-    # a path's parts hold a letter (never a date "31/12/2026" or a fraction "10/2.5"), and a file's extension too
-    part = r"[\w.~-]*[^\W\d][\w.~-]*/"
-    out = re.sub(r"(?:" + part + r")+([\w.-]+\.[^\W\d]\w{0,5})\b", r"\1", out)  # "Alzeo Live/affiche.html": its file
-    out = re.sub(r"\b(?:" + part + r"){2,}", lambda m: m.group(0).rstrip("/").rsplit("/", 1)[-1], out)  # "src/components/"
+    # a file's extension starts with a letter: never a date "31/12/2026" or a fraction "10/2.5" ("logs/2026/app.log")
+    out = re.sub(r"(?:[\w.~-]+/)+([\w.-]+\.[^\W\d]\w{0,5})\b", r"\1", out)
+    # a folder ("src/components/"): its name, when each part holds a letter and the path ends there ("oui/non" stays);
+    # the lookahead keeps it linear (each part matched one way)
+    out = re.sub(r"\b(?:(?=[\w.~-]*[^\W\d])[\w.~-]+/){2,}(?=[\s.,;:!?)»]|$)",
+                 lambda m: m.group(0).rstrip("/").rsplit("/", 1)[-1], out)
     if out == str(txt):
         return txt
     passage = getattr(txt, "passage", None)
@@ -727,7 +729,7 @@ class Conduct:
             self.form is None
             and not self.expired_field
             and not approving
-            and getattr(self, "asked_seq", -1) != self.seq  # the relay just answered: a "yes" may take its offer
+            and not (getattr(self, "asked_seq", -1) == self.seq and not self.speaking and assent(txt))  # a yes to its offer
             and address.backchannel(
                 address.bare(txt), working and not self.awaits_answer()
             )
@@ -858,17 +860,24 @@ class Conduct:
                 return
             if label == "NOTHING" and not exact:  # said to someone else, or a lone "euh": never the agent's answer
                 self.note("Person", txt, HEARD_AS["NOTHING"])
+                self.deliver_deferred(sid, t)
+                if self.job and self.job.running:
+                    self.job.voice = sid
                 await self.receipt(sid, tr("Vu"))
                 await self.final(sid)
                 return
-            if label == "READ" and not exact:  # "repeat the question"
+            if label == "READ" and not exact:
                 self.note("Person", txt, HEARD_AS["READ"])
+                if getattr(self, "cut_full", "") or (getattr(self, "cut_job", None) is self.job and getattr(self, "cut_rest", None)):
+                    await self.read_all_of(sid, t)  # what was cut short comes first
+                    return
                 await self.receipt(sid, tr("Répondu"))
-                await self.prompt_field(current[3])
+                await self.prompt_field(current[3])  # "repeat the question"
                 await self.final(sid)
                 return
-            # the relay saw the question (its notes): what it answers itself is for it, the rest answers the agent
-            asks = label in ("TALK", "STATUS", "RECALL", "NOTIFY")
+            # a question to the relay is for it; anything else answers the agent, who waits (a "talk" without a
+            # question mark, "choisis toi-même", is an answer too)
+            asks = label in ("STATUS", "RECALL", "NOTIFY") or (label == "TALK" and "?" in txt)
             if exact or not asks:
                 self.note("Person", txt, "an answer to the agent's question")
                 await self.on_form(sid, txt, t)
@@ -978,8 +987,8 @@ class Conduct:
         else:
             lines.append("Working: no, nothing is running now.")
         approvals = [d for c, d in getattr(getattr(self.ag, "approvals", None), "open", {}).values() if not c.done()]
-        if approvals:
-            lines.append("Waiting for the person to approve on screen: " + quote(approvals[-1], 200) + ".")
+        if approvals:  # its details are the request itself: shown on screen, never in what the voice may say
+            lines.append("Waiting: the agent needs the person's approval on screen before it goes on.")
         queued = [q.text for q in list(getattr(self.pending, "_queue", ()))]
         if queued:
             lines.append("Waiting to start after it: " + "; ".join(quote(q) for q in queued) + ".")
@@ -1096,6 +1105,7 @@ class Conduct:
         elif getattr(self, "cut_full", ""):
             await self.immediate(sid, self.cut_full, t)  # the latest answer that was cut
         elif running:
+            self.job.promised = True  # kept when the task fails too (keep_promise)
             await self.immediate(sid, tr("D’accord, je te lirai tout dès que c’est prêt."), t)
         elif self.last_full:
             await self.immediate(sid, self.last_full, t)
@@ -1598,8 +1608,9 @@ class Conduct:
                     self.mem.add("visible", job.visible)
                     if job.visible.strip():
                         self.last_full = job.visible  # the latest answer, for "read it all"
-                        if getattr(self, "cut_job", None) is job:
-                            self.cut_full = job.visible
+                        # the latest agent answer decides: cut, it is the one to read; said in full, an older cut
+                        # one is not read over it
+                        self.cut_full = job.visible if getattr(self, "cut_job", None) is job else ""
                     if getattr(self, "read_all", False) and audible != job.voice and self.talking(job.voice) and job.spoke:
                         audible = job.voice
                     if passage is not None:

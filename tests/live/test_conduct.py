@@ -833,6 +833,17 @@ class ConductRoutingTest(unittest.TestCase):
 
 
 class Speakable(unittest.TestCase):
+    def test_path_rules_stay_linear_on_long_paths_and_tokens(self):
+        # each rule matches a path one way only: a long folder path, a code line or a long token never freezes the
+        # event loop (a backtracking rule took 11 s, 6 s and 45 s on these)
+        import base64, time
+        for text in ("Regarde dans documentation/architecture/composants/interfaces/utilisateurs/preferences/affichage maintenant",
+                     "cd documentation/architecture/composants/interfaces/utilisateurs/preferences/affichage",
+                     base64.b64encode(bytes(range(256)) + bytes(range(44))).decode()):
+            started = time.perf_counter()
+            conduct.speakable(text)
+            self.assertLess(time.perf_counter() - started, 0.05, text[:40])
+
     def test_a_folder_is_said_by_its_name(self):
         for text, said in (("Saved in /srv/data/reports/.", "Saved in reports."),
                            ("Look in src/components/ now.", "Look in components now."),
@@ -842,6 +853,10 @@ class Speakable(unittest.TestCase):
                            ("10/2.5 font 4.", "10/2.5 font 4."),
                            ("Le ratio 1/2/3 tient.", "Le ratio 1/2/3 tient."),
                            ("Ouvre site/affiche.html.", "Ouvre affiche.html."),
+                           ("Voir backups/2026-12-31/dump.sql.", "Voir dump.sql."),
+                           ("Voir logs/2026/12/app.log.", "Voir app.log."),
+                           ("Réponds oui/non/peut-être.", "Réponds oui/non/peut-être."),
+                           ("Le lundi/mardi/mercredi.", "Le lundi/mardi/mercredi."),
                            ("Ouvre `/home/u/Alzeo Live/affiche.html`.", "Ouvre affiche.html.")):  # a space: in quotes
             with self.subTest(text=text):
                 self.assertEqual(str(conduct.speakable(text)), said)

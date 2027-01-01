@@ -188,6 +188,62 @@ class AgentAsks(unittest.TestCase):
         self.both(scenario)
 
 
+class AgentAsksMore(unittest.TestCase):
+    session = base.ConductRoutingTest.session
+    both = base.ConductRoutingTest.both
+
+    def form(self, room):
+        room.form = ({"id": "f1", "fields": [{"description": "Quel nom ?", "options": []}]}, 0, {}, room.job)
+
+    def test_a_talk_without_a_question_mark_answers_the_agent_and_a_question_is_for_the_relay(self):
+        async def scenario(room, p):
+            self.form(room)
+            answered = []
+
+            async def on_form(sid, text, t):
+                answered.append(text)
+
+            with mock.patch.object(room, "on_form", on_form):
+                with named.router("TALK"):
+                    await room.submit("Choisis toi-même.", {})
+                    await settle()
+                    await room.submit("Pourquoi tu me demandes ça ?", {})
+                    await settle()
+            self.assertEqual(answered, ["Choisis toi-même."])
+
+        self.both(scenario)
+
+    def test_read_it_all_reads_what_was_cut_before_the_question(self):
+        async def scenario(room, p):
+            self.form(room)
+            room.cut_full = "Un. Deux. Trois. Quatre."
+            asked_again = []
+
+            async def prompt_field(job):
+                asked_again.append(job)
+
+            with mock.patch.object(room, "prompt_field", prompt_field), named.router("READ"):
+                await room.submit({"fr": "Lis-moi tout.", "en": "Read it all."}[sl.lang()], {})
+                await settle()
+            self.assertEqual(asked_again, [])
+            said = [d["text"] for k, d in room.events if k == "part" and d.get("role") == "voice"]
+            self.assertEqual(said[-1], "Un. Deux. Trois. Quatre.")
+
+        self.both(scenario)
+
+    def test_nothing_for_the_agent_still_lets_a_waiting_answer_be_said(self):
+        async def scenario(room, p):
+            self.form(room)
+            delivered = []
+            with mock.patch.object(room, "deliver_deferred", lambda sid, t: delivered.append(sid)), named.router("NOTHING"):
+                await room.submit("Chérie, tu as vu mes clés ?", {})
+                await settle()
+            self.assertEqual(delivered, [room.seq])
+            self.assertEqual(room.job.voice, room.seq)
+
+        self.both(scenario)
+
+
 class AfterTheWork(unittest.TestCase):
     session = base.ConductRoutingTest.session
     both = base.ConductRoutingTest.both
@@ -221,9 +277,11 @@ class AfterTheWork(unittest.TestCase):
         async def scenario(room, p):
             pending = asyncio.get_running_loop().create_future()
             room.ag.approvals = type("Approvals", (), {"open": {"r1": (pending, "supprimer le dossier photos")}})()
-            self.assertIn("Waiting for the person to approve on screen: \"supprimer le dossier photos\".", room.state_card())
+            card = room.state_card()
+            self.assertIn("Waiting: the agent needs the person's approval on screen before it goes on.", card)
+            self.assertNotIn("supprimer le dossier photos", card)  # the request itself stays on screen
             pending.set_result(True)
-            self.assertNotIn("Waiting for the person to approve", room.state_card())
+            self.assertNotIn("approval on screen", room.state_card())
 
         self.both(scenario)
 
@@ -236,6 +294,20 @@ class AfterTheWork(unittest.TestCase):
                 await room.submit({"fr": "Oui.", "en": "Yes."}[sl.lang()], {})
                 await settle()
             self.assertEqual(seen, [{"fr": "Oui.", "en": "Yes."}[sl.lang()]])
+
+        self.both(scenario)
+
+    def test_a_hesitation_after_the_relay_spoke_is_still_nothing_to_act_on(self):
+        async def scenario(room, p):
+            room.remember("Tu connais un bon restaurant ?", "Je peux t’en chercher un sur le web après, si tu veux.")
+            never = mock.AsyncMock(side_effect=AssertionError("the model was asked"))
+            seq = room.seq
+            with mock.patch.object(conduct.router, "route", never):
+                await room.submit("Hmm.", {})
+                await settle()
+            never.assert_not_awaited()
+            self.assertEqual(room.seq, seq)  # nothing cut, no turn: the answer goes on
+            self.assertEqual(room.events[-1], ("ignored", {}))
 
         self.both(scenario)
 
@@ -300,6 +372,24 @@ class ReadItAll(unittest.TestCase):
 
         with mock.patch.object(type(self), "session", named.idle_session):
             self.both(scenario)
+
+    def test_a_promise_to_read_it_all_is_kept_when_the_task_fails(self):
+        async def scenario(room, p):
+            with named.router("READ"):
+                await room.submit({"fr": "Lis-moi tout.", "en": "Read it all."}[sl.lang()], {})
+                await settle()
+            self.assertTrue(room.job.promised)  # "I'll read it all when it's ready": kept, or its failure said
+
+        self.both(scenario)
+
+    def test_an_answer_said_in_full_is_not_overridden_by_an_older_cut_one(self):
+        async def scenario(room, p):
+            room.cut_full = "Une vieille réponse. Deux. Trois."
+            room.ag.rewrite = [("part", "Fait."), ("visible", ["Fait."])]
+            await base.finish(room)
+            self.assertEqual((room.cut_full, room.last_full), ("", "Fait."))
+
+        self.both(scenario)
 
     def test_while_a_new_answer_is_said_an_older_cut_one_is_not_read(self):
         async def scenario(room, p):
