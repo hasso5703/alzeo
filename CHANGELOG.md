@@ -60,8 +60,9 @@ OpenCode, does the work, both on Mistral 5 Nano) only when you ask.
   in six languages (hesitations, slang and recognition errors included), over
   three runs, the relay's instant read is right on 353 of 357 decisions, and on
   356 when a read it is unsure of (about 10 % of them) is read again after the
-  model's own reasoning, in about 2 s. Its instructions say what it must know
-  in about 420 words; a version that left facts out fell to 84 %.
+  model's own reasoning, in about 2 s; the final version got all of 122. Its
+  instructions say what it must know in about 420 words; a version that left
+  facts out fell to 84 %.
 - **OpenCode thinks as long as the work needs** (high reasoning, it was low),
   and its instructions keep only what it must know. While a model thinks in
   silence, the page plays a soft tic-tac, never over speech and never with
