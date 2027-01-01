@@ -112,6 +112,35 @@ speech lane, and checked: updating from v1.78.0, nothing is downloaded, with or
 without the speech lane, and a box offline can still start Live. The previous
 folder stays, with the memory search's model in it.
 
+### Measured on a DGX Spark
+
+- **The relay**, on the bench of real sentences (six languages, hesitations,
+  slang and recognition errors): 353 of 357 decisions right on the instant
+  read over three runs, 356 with the second reading after reasoning, and 122
+  of 122 for the final version. The instant read takes about 0.15 s, a second
+  reading about 2 s (about 10 % of sentences), an answer about 0.5 s more.
+- **End to end**, with a synthesized voice as the microphone in a headless
+  Chrome (15 scenarios in six languages, on this tree before its last two
+  commits, review fixes with their tests): 152 of the 164 checks of the French
+  scenarios pass, against 124 before this version; the Spanish, Italian,
+  Portuguese and Hindi ones pass in full, and the English ones but for an
+  answer the bench spoke over and one acknowledgement the silence check held
+  back. Of the 12 French checks left, 10 are the bench's own: steps that speak
+  again before an answer plays or judge it in the next step's window, a story
+  its synthesized voice cut short, a task the agent finished before the
+  additions the scenario then sends, a file name taken for a path, a count of
+  the items read, and a cut the page made at the first word while the check
+  waits for the server's. The other 2 are one “OK, stop.” that the recognition
+  heard as “Augustob.”: the relay still took it for a stop, on its second
+  reading, 5 s later.
+- **Updating from v1.78.0**: the Live models prepared from this box's v1.78.0
+  folder with nothing downloaded, with the speech lane and without it.
+- **Start**: Live is ready in about 23 s with OpenCode reasoning at high.
+- **On the box**: this tree installed as an update in 60 s while the Mistral
+  5 Nano lane served, which was not restarted by it. Through the proxy, Claude
+  Code, opencode, Hermes, pi, the OpenAI and Anthropic SDKs, fetch in Node and
+  in Bun, and LiteLLM answered, and the cockpit showed no banner.
+
 ### A dark Live screen
 
 Live has a near-black screen with one violet accent, without the mark before
