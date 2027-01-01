@@ -260,6 +260,22 @@ class AfterTheWork(unittest.TestCase):
 
         self.both(scenario)
 
+    def test_a_promise_waiting_for_quiet_is_dropped_by_a_stop(self):
+        async def scenario(room, p):
+            job = room.job
+            job.promised, job.success = True, False
+            room.listener.active = True  # the person speaks: the promise waits for quiet
+            keeping = asyncio.ensure_future(room.keep_promise(job))
+            await asyncio.sleep(0.35)
+            room.stop_seq = job.id + 1  # then says stop
+            room.listener.active = False
+            await asyncio.sleep(0.35)
+            await keeping
+            said = [d["text"] for k, d in room.events if k == "part" and d.get("role") == "voice"]
+            self.assertNotIn("La tâche s’est arrêtée sans résultat sûr. Les détails sont à l’écran.", said)
+
+        self.both(scenario)
+
     def test_a_question_right_after_a_stop_is_answered_never_sent_as_a_task(self):
         async def scenario(room, p):
             job = room.job
@@ -424,6 +440,18 @@ class ReadItAll(unittest.TestCase):
 
         with mock.patch.object(type(self), "session", named.idle_session):
             self.both(scenario)
+
+    def test_a_new_passage_of_the_same_task_ends_the_older_cut(self):
+        async def scenario(room, p):
+            job = room.job
+            first, second = room.playback.begin(job.id), room.playback.begin(job.id)
+            for seg in ("Un. ", "Deux. ", "Trois. "):
+                room.say_part(room.seq, seg, first, job)
+            self.assertEqual((room.cut_job, room.cut_rest), (job, ["Trois. "]))
+            room.say_part(room.seq, "Nouveau. ", second, job)
+            self.assertEqual((room.cut_job, room.cut_rest), (None, []))
+
+        self.both(scenario)
 
     def test_a_promise_to_read_it_all_is_kept_when_the_task_fails(self):
         async def scenario(room, p):

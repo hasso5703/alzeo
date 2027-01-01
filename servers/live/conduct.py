@@ -256,6 +256,8 @@ class Conduct:
         key = getattr(passage, "token", None) or id(passage)
         if getattr(self, "said_key", None) != key:
             self.said_key, self.said_n, self.said_cut = key, 0, False
+            if getattr(self, "cut_job", None) is job:  # a new passage of the same task: the older cut is over
+                self.cut_job, self.cut_rest = None, []
         if getattr(self, "read_all", False):
             self.queue_speech(sid, Segment(seg, passage), job.start)
             return
@@ -1092,7 +1094,7 @@ class Conduct:
         """"Tell me when it is ready": the answer that waited is said once the person is quiet (at most a minute)."""
         for _ in range(200):
             await a.sleep(0.3)
-            if self.dead:
+            if self.dead or getattr(self, "stop_seq", -1) > job.id:  # a stop since: nothing of it is said later
                 return
             if not (self.listener.active or getattr(self, "recognizing", False) or self.speaking):
                 break
