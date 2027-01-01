@@ -11,15 +11,15 @@ from embedding import embed
 
 FRENCH = {
     "user": "demande",
-    "visible": "réponse OpenCode",
+    "visible": "réponse de travail",
     "oral": "échange vocal",
     "tool": "résultat outil",
     "task": "consigne",
-    "steer": "précision transmise",
-    "question": "question OpenCode",
+    "steer": "précision reçue",
+    "question": "question posée à la personne",
     "answer": "réponse utilisateur",
     "event": "événement",
-    "shared": "échanges transmis à OpenCode",
+    "shared": "échanges reçus avec la demande",
 }
 TOOLS = {
     "shell": "terminal",

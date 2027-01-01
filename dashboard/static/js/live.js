@@ -610,7 +610,7 @@
             : s.busy
               ? s.phase || ui('Je travaille', 'Working')
               : s.waiting
-                ? ui('Envoi à OpenCode…', 'Sending to OpenCode…')
+                ? ui('Prise en charge…', 'Sending to OpenCode…')
                 : s.micOff
                   ? ui('Micro coupé', 'Mic off')
                   : s.voice
@@ -1054,11 +1054,8 @@
           if (!el || !el.isConnected) {
             el = row('msg her', '');
             el.dataset.author = m.role || 'work';
-            el.dataset.speaker = m.role === 'voice' ? ui('Relais vocal', 'Voice assistant') : 'OpenCode';
-            el.setAttribute(
-              'aria-label',
-              m.role === 'voice' ? ui('Relais vocal', 'Voice assistant') : 'OpenCode',
-            );
+            // one assistant on screen as in speech: which part answered is no label (how it works is said when asked)
+            el.setAttribute('aria-label', 'Alzeo Live');
             s.replies.set(key, el);
           }
           const follow = nearEnd();
@@ -3013,12 +3010,7 @@
           role = null;
         for (const m of data.entries) {
           if (m.k === 'user' || m.k === 'part') {
-            const actor =
-              m.k === 'user'
-                ? ui('Toi', 'You')
-                : m.role === 'voice'
-                  ? ui('Relais vocal', 'Voice assistant')
-                  : 'OpenCode';
+            const actor = m.k === 'user' ? ui('Toi', 'You') : 'Alzeo Live';
             const key = actor + '-' + m.id;
             if (role !== key) {
               entries.append(node('p', actor));

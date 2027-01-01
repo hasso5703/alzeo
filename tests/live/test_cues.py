@@ -146,7 +146,7 @@ class FakeJob:
     version: int = 0
     signalled: tuple = ()
     current: dict = field(default_factory=dict)
-    status: str = "OpenCode travaille. Je n’ai pas encore de résultat confirmé."
+    status: str = "Je travaille dessus, pas encore de résultat confirmé."
 
     def state(self):
         return self.status
@@ -601,7 +601,7 @@ class AnnouncementTest(CueTest):
         self.assertEqual(self.heard(room), [(1, running, "pulse")])
         self.assertEqual(room.progress[1], (job, running))
         self.assertEqual(job.signalled, (job.version, running))
-        job.status, job.version = "Retour reçu pour le terminal. OpenCode prépare la suite.", 1
+        job.status, job.version = "Retour reçu pour le terminal. Je prépare la suite.", 1
         await self.clock.advance(10)
         self.assertEqual(self.heard(room), [])
         await self.clock.advance(3)

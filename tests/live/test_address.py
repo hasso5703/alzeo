@@ -26,7 +26,7 @@ KEEP = {"fr": "Réponds-moi sans le transmettre à OpenCode.", "en": "Answer me 
 ACK = {"fr": "ouais", "en": "yeah"}
 UNSURE = "Je n’ai pas de réponse sûre à ça."
 NOT_SENT = conduct.NOT_SENT
-SEEN = "Vu par la voix · aucun envoi"
+SEEN = "Vu"
 
 
 class Names(unittest.TestCase):
@@ -216,7 +216,7 @@ class Routing(unittest.TestCase):
                 await room.submit(AGENT[sl.lang()], {})
                 await settle()
             self.assertEqual([text for text, _ in room.ag.steered], [AGENT[sl.lang()]])
-            self.assertEqual(receipts(room, sid)[-1], "OpenCode · reçu")
+            self.assertEqual(receipts(room, sid)[-1], "Pris en charge")
             self.assertEqual(seen, [True])
             self.assertNotIn("Une réponse du relais.", spoken(room))
 
@@ -288,7 +288,7 @@ class Routing(unittest.TestCase):
                     await room.submit(RELAY[sl.lang()], {})
                     await settle()
                 self.assertIn(said, spoken(room))
-                self.assertNotIn("Envoi à OpenCode…", receipts(room, sid))
+                self.assertNotIn("Prise en charge…", receipts(room, sid))
             self.assertEqual(room.ag.asked, [])
 
         self.both_idle(scenario)
@@ -453,7 +453,7 @@ class Routing(unittest.TestCase):
             await room.submit({"fr": "OpenCode, oui.", "en": "OpenCode, yes."}[sl.lang()], {})
             await settle()
             self.assertEqual(room.ag.steered, [])
-            self.assertEqual(receipts(room, sid)[-1], "Voix · sans envoi")
+            self.assertEqual(receipts(room, sid)[-1], "Rien lancé")
 
         self.both(scenario)
 
@@ -502,13 +502,13 @@ class Timing(unittest.TestCase):
         import tempfile
         room = base.Room()
         room.turn_stats = {7: {"speech": 1200, "silence": 480}}
-        room.labels = {7: "Voix · réponse directe"}
+        room.labels = {7: "Répondu"}
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": home}):
             room.note_timing(7, 1830, 240)
             log = Path(home) / "timing.jsonl"
             row = json.loads(log.read_text().splitlines()[-1])
             self.assertEqual((row["id"], row["delay_ms"], row["tts_ms"], row["speech"]), (7, 1830, 240, 1200))
-            self.assertEqual(row["receipt"], "Voix · réponse directe")
+            self.assertEqual(row["receipt"], "Répondu")
             self.assertEqual(oct(log.stat().st_mode & 0o777), "0o600")
         with mock.patch.dict(os.environ, {"ALZEO_LIVE_HOME": "/nonexistent/live"}):
             room.note_timing(8, 900, 100)    # an unwritable home never raises

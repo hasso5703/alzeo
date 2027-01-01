@@ -16,7 +16,7 @@ from cues import Cues, THINK_AFTER
 
 
 # Work said to the relay: the relay never acts nor passes it on.
-NOT_SENT = "Je ne transmets pas ce qu’on me dit à moi. Pour qu’OpenCode le fasse, commence ta phrase par « OpenCode »."
+NOT_SENT = "Avec « relais », je réponds sans rien lancer. Redis-le sans « relais » pour que je le fasse."
 
 
 def assent(txt):
@@ -109,43 +109,43 @@ class Job:
             return self.abort_status or tr("Aucune interruption confirmée.")
         if not self.running:
             return (
-                tr("Le tour OpenCode est terminé.")
+                tr("J’ai terminé.")
                 if self.success
                 else tr("Je n’ai pas de confirmation pour ce travail.")
             )
         if self.compacting:
-            return tr("OpenCode résume la conversation avant de poursuivre.")
+            return tr("Je résume notre échange avant de continuer.")
         if self.current:
             waiting = self.calls.pending()
             if waiting:
                 return waiting
             act = list(self.current.values())[-1]
             if act == "question":
-                return tr("OpenCode attend ta réponse.")
+                return tr("J’attends ta réponse.")
             if act == "terminal":
                 return tr("La commande est toujours en cours. J’attends son résultat.")
             if act == "sous-agent":
-                return tr("OpenCode attend le retour du sous-agent.")
+                return tr("J’attends le retour d’une tâche lancée en parallèle.")
             if act.startswith("lecture · "):
-                return tr("OpenCode lit ") + act.split(" · ", 1)[1] + "."
+                return tr("Je lis ") + act.split(" · ", 1)[1] + "."
             if act.startswith("écriture · "):
-                return tr("OpenCode est en train d’écrire ") + act.split(" · ", 1)[1] + "."
+                return tr("J’écris ") + act.split(" · ", 1)[1] + "."
             if act == "lecture web":
-                return tr("OpenCode attend la réponse du site.")
+                return tr("J’attends la réponse du site.")
             if act == "recherche web":
                 return tr("La recherche est toujours en cours.")
-            return tr("OpenCode travaille encore. J’attends le résultat.")
+            return tr("Je travaille encore dessus, pas encore de résultat.")
         progress = self.live_progress()
         if progress:
             return progress
         if self.phase == "preparing":
             action = {
                 "write": tr(
-                    "OpenCode prépare le contenu du fichier. L’écriture n’est pas encore confirmée."
+                    "Je prépare le contenu du fichier, il n’est pas encore écrit."
                 ),
-                "edit": tr("OpenCode prépare la modification du fichier."),
-                "shell": tr("OpenCode prépare une commande pour le terminal."),
-                "webfetch": tr("OpenCode prépare la lecture de la page."),
+                "edit": tr("Je prépare la modification du fichier."),
+                "shell": tr("Je prépare une commande."),
+                "webfetch": tr("Je prépare la lecture de la page."),
             }.get(self.tool)
             if action:
                 return action
@@ -154,14 +154,14 @@ class Job:
                 return "OpenCode réfléchit à la suite. Aucun nouvel outil n’est en cours."
             return "OpenCode is working out the next step. No tool is currently running."
         if self.milestone:
-            return self.milestone + tr(" OpenCode poursuit le travail.")
+            return self.milestone + tr(" Je continue.")
         if self.phase == "reasoning" and not self.last:
-            return tr("OpenCode réfléchit encore. Aucun outil n’a été lancé sur cette demande.")
+            return tr("Je réfléchis encore, je n’ai rien lancé pour l’instant.")
         if self.last:
-            return self.last + tr(" OpenCode prépare la suite.")
+            return self.last + tr(" Je prépare la suite.")
         if self.status:
             return self.status
-        return tr("OpenCode travaille. Je n’ai pas encore de résultat confirmé.")
+        return tr("Je travaille dessus, pas encore de résultat confirmé.")
 
     def record(self):
         return {
@@ -243,7 +243,7 @@ class Conduct:
             # Never enqueue a second instruction or duplicate the displayed text.
             chunks = list(self.split(item.text, True))
             if chunks and sl.lang() in ("fr", "en"):
-                lead = "Réponse d’OpenCode. " if sl.lang() == "fr" else "OpenCode replied. "
+                lead = "Voici ma réponse. " if sl.lang() == "fr" else "Here’s my answer. "
                 chunks[0] = lead + chunks[0]
             for chunk in chunks:
                 self.queue_speech(sid, Segment(chunk, item), t)
@@ -279,8 +279,8 @@ class Conduct:
         return True
 
     async def final(self, sid, **info):
-        if getattr(self, "labels", {}).get(sid) == tr("Voix…"):
-            await self.receipt(sid, tr("Voix · sans envoi"))
+        if getattr(self, "labels", {}).get(sid) == tr("Réponse…"):
+            await self.receipt(sid, tr("Rien lancé"))
         await self.say(
             "done",
             id=sid,
@@ -344,7 +344,7 @@ class Conduct:
                 ok = await self.ag.answer(f["id"], values, owner)
                 if not ok:
                     raise RuntimeError("stale form")
-                await self.receipt(sid, tr("OpenCode · réponse reçue"))
+                await self.receipt(sid, tr("Réponse prise en compte"))
             except Exception:
                 await self.receipt(sid, tr("Non confirmé"))
                 await self.say(
@@ -477,8 +477,8 @@ class Conduct:
         if references:
             self.mem.add(
                 "shared",
-                ("OpenCode a reçu avec cette demande tes échanges avec le relais : " if sl.lang() == "fr"
-                 else "OpenCode received the relay's exchanges with this request: ")
+                ("Reçu avec cette demande, les échanges vocaux précédents : " if sl.lang() == "fr"
+                 else "Received with this request, the earlier voice exchanges: ")
                 + " | ".join(clip(safe(r), 300) for r in references),
             )
 
@@ -497,13 +497,13 @@ class Conduct:
             return text
         if sl.lang() != "fr":
             return (
-                "Recent voice exchanges. The person's latest exchanges with the voice relay, added by Live, not by the person. Reference only, no action to repeat. "
+                "Recent voice exchanges: what the person asked and what the quick voice answered in your name, added by Live, not by the person. Reference only, no action to repeat. "
                 + json.dumps(context, ensure_ascii=False)
                 + "\nCurrent request: "
                 + text
             )
         return (
-            "Échanges vocaux récents de la personne avec le relais vocal, ajoutés par Live et non par la personne. Simples références, aucune action à rejouer : "
+            "Échanges vocaux récents : ce que la personne a demandé et ce que la voix rapide a répondu en ton nom, ajoutés par Live et non par la personne. Simples références, aucune action à rejouer : "
             + json.dumps(context, ensure_ascii=False)
             + "\nDemande actuelle : "
             + text
@@ -522,7 +522,7 @@ class Conduct:
                 self.job.voice = sid
             # Permissions are decided on screen only. A spoken yes must not reach
             # the model as consent for this or any other action.
-            await self.receipt(sid, tr("Voix · sans envoi"))
+            await self.receipt(sid, tr("Rien lancé"))
             await self.immediate(
                 sid,
                 tr(
@@ -552,7 +552,7 @@ class Conduct:
                 and self.job.cancel == self.cancel
             ):
                 self.job.voice = sid
-            await self.receipt(sid, tr("Voix · son actif") if self.want else tr("Voix · silence"))
+            await self.receipt(sid, tr("Son actif") if self.want else tr("Silence"))
             if self.want:
                 await self.immediate(sid, tr("Je t’écoute, le son est de retour."), t)
                 self.deliver_deferred(sid, t)
@@ -562,14 +562,14 @@ class Conduct:
                 await self.cut(preserve=True)
                 if sid == self.seq:
                     self.playback.pause(sid)
-            await self.receipt(sid, tr("Voix · sans nouvel ordre"))
+            await self.receipt(sid, tr("Répondu, rien lancé"))
         await self.final(sid)
 
     async def launch_job(self, sid, txt, t):
         if await self.permission_reply(sid, txt, t):
             return
         if self.pending.full():
-            await self.receipt(sid, tr("Voix · sans envoi"))
+            await self.receipt(sid, tr("Rien lancé"))
             await self.say(
                 "error",
                 text=tr("Trop de demandes en attente. Cette phrase n’a pas été envoyée."),
@@ -605,7 +605,7 @@ class Conduct:
         self.pending.put_nowait(queued)
         self.recent_side.clear()
         self.reference_questions.clear()
-        await self.receipt(sid, tr("En attente") if self.busy else tr("Envoi à OpenCode…"))
+        await self.receipt(sid, tr("En attente") if self.busy else tr("Prise en charge…"))
         await self.say("busy", queued=self.busy)
         if self.playback.ready() and self.talking(sid):
             # A request to turn speech off takes precedence over missed audio.
@@ -618,10 +618,10 @@ class Conduct:
         try:
             if self.dead or epoch != self.cancel:
                 return
-            await self.receipt(sid, tr("Voix…"))
+            await self.receipt(sid, tr("Réponse…"))
             await self.say("busy", queued=False)
             if kind in ("STATUS", "AUDIO") and self.deliver_deferred(sid, t):
-                await self.receipt(sid, tr("Voix · réponse directe"))
+                await self.receipt(sid, tr("Répondu"))
                 return
             try:
                 answer = await front.reply(self, kind, txt)
@@ -631,24 +631,24 @@ class Conduct:
                 return
             if answer:
                 self.remember(txt, answer, sid == self.seq)
-                await self.receipt(sid, tr("Voix · réponse directe"))
+                await self.receipt(sid, tr("Répondu"))
                 await self.immediate(sid, answer, t)
                 self.deliver_deferred(sid, t)
             elif sid != self.seq:
                 # Do not execute an older utterance after a newer correction. It was heard: say it went unanswered.
-                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.receipt(sid, tr("Rien lancé"))
                 await self.say(
                     "note", text=tr("Pas de réponse sûre à ta phrase précédente : je passe à la suivante.")
                 )
             elif kind == "REMEMBER":
                 # A request to recall an earlier result must never rerun the tool.
-                await self.receipt(sid, tr("Voix · sans nouvel ordre"))
+                await self.receipt(sid, tr("Répondu, rien lancé"))
                 await self.immediate(
                     sid, tr("Je ne trouve pas de réponse sûre dans notre session."), t
                 )
             elif relay:
                 # Spoken to by name, the relay answers itself: it never hands the question over.
-                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.receipt(sid, tr("Rien lancé"))
                 await self.immediate(sid, tr("Je n’ai pas de réponse sûre à ça."), t)
             else:
                 # Hand a new unanswered question to OpenCode once.
@@ -712,7 +712,7 @@ class Conduct:
             self.confirm = None
             valid = job is self.job and job.running and time.monotonic() < deadline
             if not valid and (assent(plain) or norm(plain) in sl.NO[sl.lang()]):
-                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.receipt(sid, tr("Rien lancé"))
                 await self.immediate(
                     sid,
                     tr("Cette confirmation a expiré. Aucune nouvelle demande transmise."),
@@ -770,9 +770,9 @@ class Conduct:
                     return
             if current is not self.form:
                 # The question changed while classifying this utterance.
-                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.receipt(sid, tr("Rien lancé"))
                 await self.immediate(
-                    sid, tr("La question d’OpenCode a changé pendant que tu parlais. Réponds à la nouvelle."), t
+                    sid, tr("Ma question a changé pendant que tu parlais. Réponds à la nouvelle."), t
                 )
                 await self.final(sid)
                 return
@@ -787,7 +787,7 @@ class Conduct:
                     or (not options and len(norm(txt).split()) <= 3 and "?" not in txt)
                 )
             ):
-                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.receipt(sid, tr("Rien lancé"))
                 await self.immediate(
                     sid,
                     tr("Cette question est close. Répète si tu veux lancer une nouvelle demande."),
@@ -804,7 +804,7 @@ class Conduct:
             if current is not self.form or hint == "unknown":
                 await self.immediate(
                     sid,
-                    tr("Je n’ai pas compris si c’est ta réponse à la question d’OpenCode. Redis-la, ou réponds à l’écran."),
+                    tr("Je n’ai pas compris si c’est ta réponse à ma question. Redis-la, ou réponds à l’écran."),
                     t,
                 )
                 await self.final(sid)
@@ -826,7 +826,7 @@ class Conduct:
             front_hint = None
         elif to == "relay" and front_hint == "WORK" and not working:
             # work said to the relay: it never acts nor passes it on, and says how to give it to OpenCode
-            await self.receipt(sid, tr("Voix · sans envoi"))
+            await self.receipt(sid, tr("Rien lancé"))
             await self.immediate(sid, tr(NOT_SENT), t)
             await self.final(sid)
             return
@@ -836,7 +836,7 @@ class Conduct:
             kind = front_hint
             if kind == "ASIDE":
                 self.deliver_deferred(sid, t)
-                await self.receipt(sid, tr("Vu par la voix · aucun envoi"))
+                await self.receipt(sid, tr("Vu"))
                 if self.job and self.job.running:
                     self.job.voice = sid
                 await self.final(sid)
@@ -861,7 +861,7 @@ class Conduct:
                 return
         if self.job and ((self.busy and self.job.cancel == self.cancel) or self.side_ids):
             if len(self.sides) > 5:
-                await self.receipt(sid, tr("Voix · sans envoi"))
+                await self.receipt(sid, tr("Rien lancé"))
                 await self.say(
                     "error",
                     text=tr(
@@ -870,7 +870,7 @@ class Conduct:
                 )
                 return
             owner = self.job
-            await self.receipt(sid, tr("Voix…"))
+            await self.receipt(sid, tr("Réponse…"))
             await self.say("busy", queued=False)
             task = a.create_task(self.secondary(owner, sid, txt, t, self.cancel, front_hint, to))
             self.sides.add(task)
@@ -894,7 +894,7 @@ class Conduct:
                         if self.dead or cancel != self.cancel:
                             return
                         await self.receipt(
-                            sid, tr("Voix · réponse directe") if answer else tr("Voix · sans envoi")
+                            sid, tr("Répondu") if answer else tr("Rien lancé")
                         )
                         self.remember(txt, answer, sid == self.seq)
                         await self.immediate(sid, answer or tr("Je n’ai pas de réponse sûre à ça."), t)
@@ -978,7 +978,7 @@ class Conduct:
                     await self.mode(kind.startswith("VOIX"), sid)
                     await self.receipt(
                         sid,
-                        tr("Voix · son actif") if self.want else tr("Voix · silence"),
+                        tr("Son actif") if self.want else tr("Silence"),
                     )
                     if "+" in kind:
                         kind = "STEER"
@@ -987,11 +987,11 @@ class Conduct:
                 if kind in ("ARRET", "MUET"):
                     self.playback.interrupt(False)
                 if kind == "CLARIFY":
-                    await self.receipt(sid, tr("Voix · sans envoi"))
+                    await self.receipt(sid, tr("Rien lancé"))
                 elif kind in ("INFO", "DETAIL", "INCONNU", "QUESTION", "ARRET", "PAUSE"):
                     await self.receipt(
                         sid,
-                        tr("Voix · sans nouvel ordre") if kind != "ARRET" else tr("À confirmer"),
+                        tr("Répondu, rien lancé") if kind != "ARRET" else tr("À confirmer"),
                     )
                 if kind == "INFO":
                     # A completed, unplayed result can answer the question.
@@ -1005,7 +1005,7 @@ class Conduct:
                         answer = ""
                     elif job.spoke and job.phase == "visible" and not job.current:
                         answer = " ".join(
-                            filter(None, (job.milestone, tr("OpenCode rédige sa réponse.")))
+                            filter(None, (job.milestone, tr("Je rédige ma réponse.")))
                         )
                     else:
                         answer = job.state()
@@ -1020,7 +1020,7 @@ class Conduct:
                         answer = tr("Cette tâche n’est plus en cours.")
                 if kind in ("STEER", "BOTH"):
                     if job.running and self.job is job:
-                        await self.receipt(sid, tr("Envoi à OpenCode…"))
+                        await self.receipt(sid, tr("Prise en charge…"))
                     if self.dead or cancel != self.cancel:
                         return
                     if await self.permission_reply(sid, txt, t):
@@ -1047,7 +1047,7 @@ class Conduct:
                         if attempted:
                             self.share(saved)
                         job.version += 1
-                        await self.receipt(sid, tr("OpenCode · reçu"))
+                        await self.receipt(sid, tr("Pris en charge"))
                         if kind == "BOTH" and self.want and job.running:
                             await self.immediate(
                                 sid,
@@ -1087,12 +1087,12 @@ class Conduct:
                     await self.receipt(sid, tr("Non confirmé"))
                     await self.immediate(
                         sid,
-                        tr("OpenCode n’a pas confirmé la réception. Je ne renvoie pas la demande."),
+                        tr("Je n’ai pas la confirmation que ta demande est passée. Je ne la renvoie pas d’office."),
                         t,
                     )
                 else:
-                    await self.receipt(sid, tr("Voix · sans envoi"))
-                    await self.immediate(sid, tr("Le relais n’a pas pu traiter cette phrase. Redis-la."), t)
+                    await self.receipt(sid, tr("Rien lancé"))
+                    await self.immediate(sid, tr("Je n’ai pas pu traiter cette phrase. Redis-la."), t)
         finally:
             self.searching.discard(sid)
             if self.done_pending and self.talking(sid) and self.done_pending[:2] == (job, sid):
@@ -1172,7 +1172,7 @@ class Conduct:
         await self.say("worker", running=True, id=job.id)
         self.mem.add("task", job.text)
         self.share(job.references)
-        job.status = tr("OpenCode a commencé. Pas encore de résultat.")
+        job.status = tr("J’ai commencé, pas encore de résultat.")
         buf = ""
         out = 0
         turnmode = False
@@ -1196,7 +1196,7 @@ class Conduct:
                 job.dispatched = True
             elif k == "receipt":
                 job.received = True
-                await self.receipt(job.id, tr("OpenCode · reçu"))
+                await self.receipt(job.id, tr("Pris en charge"))
                 self.cues.schedule(
                     self,
                     job,
@@ -1219,7 +1219,7 @@ class Conduct:
                 job.phase = "next"
                 job.transitions += 1
                 job.generating = 0
-                job.status = tr("OpenCode prépare la suite.")
+                job.status = tr("Je prépare la suite.")
                 if job.voice == self.seq:
                     job.spoke = False
             elif k == "compaction":
@@ -1240,7 +1240,7 @@ class Conduct:
                 await self.say(
                     "note",
                     text=tr(
-                        "Cette question nécessitait un formulaire. J’ai demandé à OpenCode de la poser autrement."
+                        "Cette question demandait un formulaire, je la repose autrement."
                     ),
                 )
             elif k == "form_closed":
@@ -1316,11 +1316,11 @@ class Conduct:
                 if ok:
                     subject = label.partition(" · ")[2] or tr("le fichier")
                     line = {
-                        "edit": tr("OpenCode a modifié ") + subject + ".",
-                        "write": tr("OpenCode a écrit ") + subject + ".",
-                        "read": tr("OpenCode a lu ") + subject + ".",
-                        "webfetch": tr("OpenCode a reçu la page."),
-                        "parole_retrouver": tr("OpenCode a retrouvé nos échanges."),
+                        "edit": tr("J’ai modifié ") + subject + ".",
+                        "write": tr("J’ai écrit ") + subject + ".",
+                        "read": tr("J’ai lu ") + subject + ".",
+                        "webfetch": tr("J’ai reçu la page."),
+                        "parole_retrouver": tr("J’ai retrouvé notre échange."),
                     }.get(name)
                     if name == "skill" and sl.lang() in ("fr", "en"):
                         skill = label.partition(" · ")[2]
@@ -1415,7 +1415,7 @@ class Conduct:
             if not out and not turnmode and job.cancel == self.cancel:
                 await self.say(
                     "error",
-                    text=tr("OpenCode n’a pas donné de réponse. Aucun renvoi automatique."),
+                    text=tr("Je n’ai pas obtenu de réponse, je ne relance rien d’office."),
                 )
         except Exception as e:
             if self.ag.test:
@@ -1425,7 +1425,7 @@ class Conduct:
                     await self.receipt(job.id, tr("Non confirmé"))
                 await self.say(
                     "error",
-                    text=tr("OpenCode n’a pas confirmé le résultat. Vérifie avant de recommencer."),
+                    text=tr("Je n’ai pas la confirmation du résultat. Vérifie avant de recommencer."),
                 )
         finally:
             if passage and not passage.text.strip():

@@ -2,18 +2,23 @@
   "en": [
     [
       "",
-      "Are you the same as the agent?",
-      "No: it's the same local Mistral 5 Nano, but two voices. I, the relay, answer you without doing anything, and OpenCode acts in your session."
-    ],
-    [
-      "OpenCode received the relay's exchanges with the request “Make the list”: Question: What's the weather like? Voice reply: It's sunny.",
-      "So you hadn't seen what I said before, right?",
-      "No: OpenCode received your exchange with me about the weather with your request “Make the list”. And I, the relay, had heard it."
+      "Hello.",
+      "Hi! What can I do for you?"
     ],
     [
       "",
-      "Will you answer me without passing it to OpenCode?",
-      "Yes, this sentence stays with me. To keep a sentence with me, start it with “Relay”; to give it to OpenCode, start it with “OpenCode”."
+      "Who are you?",
+      "Your voice assistant on this DGX Spark. Tell me what you'd like to do."
+    ],
+    [
+      "",
+      "Are you the same as the agent?",
+      "For you, I'm one assistant. Behind it, a quick voice answers you at once while an agent, OpenCode, does the work, both on the same local Mistral 5 Nano."
+    ],
+    [
+      "Received with the request “Make the list”, the earlier voice exchanges: Question: What's the weather like? Voice reply: It's sunny.",
+      "So you hadn't seen what I said before, right?",
+      "Yes I had: I had our exchange about the weather when you asked me to make the list."
     ],
     [
       "The command has started. No results yet.",
@@ -23,12 +28,12 @@
     [
       "Edit to notes.txt confirmed. Reading the web page now.",
       "How far along are you?",
-      "OpenCode updated notes.txt and is checking the page now. I don't have the result of that read yet."
+      "I updated notes.txt and I'm checking the page now. I don't have the result of that read yet."
     ],
     [
       "",
       "How can I give you an instruction?",
-      "Just say what you'd like to change: Live passes your details on to OpenCode while it works. To be sure a sentence goes to it, start it with “OpenCode”."
+      "Just tell me what you want, even while I'm working: I'll add it to the work in progress."
     ],
     [
       "",
@@ -54,8 +59,13 @@
   "es": [
     [
       "",
+      "Hola.",
+      "¡Hola! ¿Qué puedo hacer por ti?"
+    ],
+    [
+      "",
       "¿Eres lo mismo que el agente?",
-      "Es el mismo Mistral 5 Nano local, solo que con dos solicitudes distintas. Yo te respondo aquí mientras OpenCode hace el trabajo en tu sesión."
+      "Para ti soy un solo asistente. Por dentro, una voz rápida te responde mientras un agente, OpenCode, hace el trabajo, con el mismo Mistral 5 Nano local."
     ],
     [
       "El comando ha comenzado. Todavía no hay resultados.",
@@ -65,12 +75,12 @@
     [
       "Modificación de notes.txt confirmada. Leyendo la página web.",
       "¿Cómo vas?",
-      "OpenCode actualizó notes.txt y está consultando la página. Todavía no tengo el resultado de esa lectura."
+      "Actualicé notes.txt y estoy consultando la página. Todavía no tengo el resultado de esa lectura."
     ],
     [
       "",
       "¿Cómo puedo darte una instrucción?",
-      "Dime qué quieres cambiar. Puedo pasarle tus indicaciones a la sesión de OpenCode mientras trabaja."
+      "Dime lo que quieras, incluso mientras trabajo: lo añado al trabajo en curso."
     ],
     [
       "",
@@ -96,8 +106,13 @@
   "it": [
     [
       "",
+      "Ciao.",
+      "Ciao! Cosa posso fare per te?"
+    ],
+    [
+      "",
       "Sei la stessa cosa dell'agente?",
-      "È lo stesso Mistral 5 Nano locale, solo con due richieste distinte. Io ti rispondo qui mentre OpenCode esegue il lavoro nella tua sessione."
+      "Per te sono un solo assistente. Dietro, una voce veloce ti risponde mentre un agente, OpenCode, fa il lavoro, con lo stesso Mistral 5 Nano locale."
     ],
     [
       "Il comando è partito. Ancora nessun risultato.",
@@ -107,12 +122,12 @@
     [
       "Modifica di notes.txt confermata. Lettura della pagina web in corso.",
       "A che punto sei?",
-      "OpenCode ha aggiornato notes.txt e sta consultando la pagina. Non ho ancora il risultato di questa lettura."
+      "Ho aggiornato notes.txt e sto consultando la pagina. Non ho ancora il risultato di questa lettura."
     ],
     [
       "",
       "Come posso darti un'istruzione?",
-      "Dimmi cosa vuoi cambiare. Posso passare le tue indicazioni alla sessione di OpenCode mentre lavora."
+      "Dimmi quello che vuoi, anche mentre lavoro: lo aggiungo al lavoro in corso."
     ],
     [
       "",
@@ -138,8 +153,13 @@
   "pt": [
     [
       "",
+      "Oi.",
+      "Oi! O que posso fazer por você?"
+    ],
+    [
+      "",
       "Você é a mesma coisa que o agente?",
-      "É o mesmo Mistral 5 Nano local, só que com duas requisições separadas. Eu te respondo aqui enquanto o OpenCode faz o trabalho na sua sessão."
+      "Para você, sou um só assistente. Por trás, uma voz rápida te responde enquanto um agente, o OpenCode, faz o trabalho, com o mesmo Mistral 5 Nano local."
     ],
     [
       "O comando começou. Nenhum resultado por enquanto.",
@@ -149,12 +169,12 @@
     [
       "Alteração em notes.txt confirmada. Lendo a página web.",
       "Em que pé você está?",
-      "O OpenCode atualizou o notes.txt e está consultando a página. Ainda não tenho o resultado dessa leitura."
+      "Atualizei o notes.txt e estou consultando a página. Ainda não tenho o resultado dessa leitura."
     ],
     [
       "",
       "Como eu posso te dar uma instrução?",
-      "Me diga o que você quer mudar. Posso repassar seus detalhes para a sessão do OpenCode enquanto ela trabalha."
+      "Me diga o que você quer, mesmo enquanto trabalho: eu acrescento ao trabalho em andamento."
     ],
     [
       "",
@@ -180,8 +200,13 @@
   "hi": [
     [
       "",
+      "नमस्ते।",
+      "नमस्ते! मैं आपके लिए क्या कर सकता हूँ?"
+    ],
+    [
+      "",
       "क्या आप और एजेंट एक ही हैं?",
-      "यह वही लोकल Mistral 5 Nano है, बस दो अलग-अलग अनुरोधों के साथ। यहाँ आपको जवाब मिल रहा है, जबकि OpenCode आपके सेशन में काम कर रहा है।"
+      "आपके लिए मैं एक ही सहायक हूँ। पीछे, एक तेज़ आवाज़ आपको जवाब देती है जबकि एक एजेंट, OpenCode, काम करता है, दोनों एक ही लोकल Mistral 5 Nano पर।"
     ],
     [
       "कमांड शुरू हो गई है। अभी तक कोई नतीजा नहीं आया।",
@@ -191,12 +216,12 @@
     [
       "notes.txt में बदलाव की पुष्टि हो गई। वेब पेज पढ़ा जा रहा है।",
       "काम कहाँ तक पहुँचा?",
-      "OpenCode ने notes.txt अपडेट कर दिया है और अभी पेज देख रहा है। पेज पढ़ने का नतीजा अभी मेरे पास नहीं आया है।"
+      "मैंने notes.txt अपडेट कर दिया है और अभी पेज देख रहा हूँ। पेज पढ़ने का नतीजा अभी मेरे पास नहीं है।"
     ],
     [
       "",
       "मैं आपको कोई निर्देश कैसे दूँ?",
-      "बताइए कि आपको क्या बदलना है। OpenCode सेशन चलते हुए भी आपकी बातें उस तक पहुँचाई जा सकती हैं।"
+      "बस बताइए आपको क्या चाहिए, मेरे काम करते समय भी: मैं उसे चल रहे काम में जोड़ दूँगा।"
     ],
     [
       "",

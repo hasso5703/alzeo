@@ -121,13 +121,6 @@ h1 {
   border-radius: 23px 23px 5px 23px;
   align-self: flex-end;
 }
-.her[data-author='voice']::before {
-  content: 'Relais vocal';
-  display: block;
-  font: 550 12px/1.6 system-ui;
-  color: #7845ba;
-  letter-spacing: 0;
-}
 .her a {
   color: #6941bf;
   text-decoration-color: #c4abf5;
@@ -614,9 +607,6 @@ dialog select {
 #level::-moz-meter-bar {
   background: #9349ed;
   border-radius: 10px;
-}
-#events .her[data-author='voice']::before {
-  content: attr(aria-label);
 }
 #events .you[data-unconfirmed]::after {
   color: #962c4a;

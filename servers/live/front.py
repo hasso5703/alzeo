@@ -183,7 +183,7 @@ def facts(room):
     answer = {
         "work": job.state()
         if job and running
-        else sl.tr("OpenCode est disponible. Aucune tâche en cours."),
+        else sl.tr("Je suis disponible, rien en cours."),
         "audio": sl.tr("Je peux te répondre à voix haute. Le micro est ouvert.")
         if room.want
         else sl.tr("Je suis en mode silencieux. Le micro reste ouvert."),
@@ -201,7 +201,8 @@ def facts(room):
 
 def device():
     # Technical facts about this installation only. No inference about live utilization.
-    return "Alzeo Live. Mistral 5 Nano local. NVIDIA GB10 on Linux ARM64. OpenCode handles actions. The voice assistant uses the same Nano with a separate request. A browser supplies the microphone and speaker."
+    # what a person sees of it: how it works inside is said only when asked (the voice recited it at every greeting)
+    return "Alzeo Live on this DGX Spark: Mistral 5 Nano runs locally on an NVIDIA GB10 with Linux ARM64. The browser provides the microphone and speaker."
 
 
 def explain(room, kind):
@@ -224,11 +225,11 @@ def explain(room, kind):
             return room.job.state()
         if room.job and room.job.success and room.job.visible:
             return (
-                "Réponse d’OpenCode. " if sl.lang() == "fr" else "OpenCode replied. "
+                "Voici ma réponse. " if sl.lang() == "fr" else "Here’s my answer. "
             ) + room.job.visible
         if room.job and room.job.last:
             return room.job.state() + " " + room.job.last
-        return sl.tr("OpenCode est disponible. Aucune tâche en cours.")
+        return sl.tr("Je suis disponible, rien en cours.")
     return ""
 
 
@@ -239,7 +240,7 @@ async def reply(room, kind, txt):
     if simple:
         return simple
     context = {"current": facts(room)}
-    if kind in ("DEVICE", "CHAT"):
+    if kind == "DEVICE":
         context["host"] = device()
     if kind == "REMEMBER":
         import side
@@ -254,7 +255,7 @@ async def reply(room, kind, txt):
                 {
                     "travail": room.job.record()
                     if room.job
-                    else sl.tr("OpenCode est disponible. Aucune tâche en cours."),
+                    else sl.tr("Je suis disponible, rien en cours."),
                     "last_completed": getattr(room, "recent_work", None),
                     "extraits": rows,
                     "signal": room.last_audio,

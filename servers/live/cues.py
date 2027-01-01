@@ -70,42 +70,42 @@ async def may_announce(room, job, question=None):
 
 
 TRANSITIONS = {
-    "thinking": ("OpenCode réfléchit.",),
-    "write": ("OpenCode prépare le contenu du fichier.", "OpenCode rédige le fichier."),
-    "edit": ("OpenCode prépare une modification du fichier.", "OpenCode prépare les changements."),
+    "thinking": ("Je réfléchis.",),
+    "write": ("Je prépare le contenu du fichier.", "Je rédige le fichier."),
+    "edit": ("Je prépare une modification du fichier.", "Je prépare les changements."),
 }
 LATER = {
-    "thinking": "OpenCode réfléchit encore. Aucun outil lancé pour le moment.",
-    "write": "OpenCode rédige toujours le fichier. Il n’est pas encore enregistré.",
-    "edit": "OpenCode prépare toujours la modification. Elle n’est pas encore appliquée.",
+    "thinking": "Je réfléchis encore, rien de lancé pour l’instant.",
+    "write": "Je rédige toujours le fichier, il n’est pas encore enregistré.",
+    "edit": "Je prépare toujours la modification, elle n’est pas encore appliquée.",
 }
 UPDATES = {
     "edit": "La modification est enregistrée.",
     "write": "Le fichier est écrit.",
-    "read": "OpenCode a lu le fichier.",
+    "read": "J’ai lu le fichier.",
     "webfetch": "La page est chargée.",
     "websearch_web_search": "La recherche a répondu.",
-    "parole_retrouver": "OpenCode a retrouvé notre échange.",
+    "parole_retrouver": "J’ai retrouvé notre échange.",
 }
 WORDS = {
     "thinking": (
-        "C’est transmis.",
-        "OpenCode s’en occupe.",
+        "C’est noté.",
+        "Je m’en occupe.",
         "D’accord, c’est lancé.",
-        "Open Code a bien reçu ta demande.",
-        "OpenCode regarde ça.",
+        "J’ai bien ta demande.",
+        "Je regarde ça.",
     ),
-    "read": ("C’est en cours.", "OpenCode regarde ça."),
-    "shell": ("La commande est lancée.", "C’est en cours.", "OpenCode s’en occupe."),
-    "web": ("OpenCode regarde ça.", "C’est en cours."),
-    "code": ("C’est transmis.", "D’accord, c’est lancé.", "C’est en cours."),
+    "read": ("C’est en cours.", "Je regarde ça."),
+    "shell": ("La commande est lancée.", "C’est en cours.", "Je m’en occupe."),
+    "web": ("Je regarde ça.", "C’est en cours."),
+    "code": ("C’est noté.", "D’accord, c’est lancé.", "C’est en cours."),
     "lookup": ("Je vérifie dans nos échanges.", "Je vérifie ça.", "Un instant."),
     "aside": ("Un instant.", "Je regarde ça.", "Je vérifie ça."),
-    "compaction": ("OpenCode résume notre échange.",),
+    "compaction": ("Je résume notre échange.",),
     "steer": (
-        "Je lui ai transmis.",
-        "Open Code a reçu ta précision.",
-        "La consigne est transmise.",
+        "C’est pris en compte.",
+        "J’ai ta précision.",
+        "La consigne est prise en compte.",
     ),
 }
 GROUP = {

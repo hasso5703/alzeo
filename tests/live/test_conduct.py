@@ -333,20 +333,20 @@ class ConductRoutingTest(unittest.TestCase):
             job = room.job
             await room.submit(p["question"], {})
             await settle()
-            self.assertEqual(receipts(room, 2)[-1], "Voix · sans nouvel ordre")
+            self.assertEqual(receipts(room, 2)[-1], "Répondu, rien lancé")
             self.assertIn(("part", {"id": 2, "text": p["answer"], "role": "voice"}), room.events)
             self.assertEqual(room.ag.steered, [])
             await room.submit(p["fix"], {})
             await settle()
             text, owner = room.ag.steered[-1]
-            lead = "Échanges vocaux récents" if sl.lang() == "fr" else "Recent voice exchanges."
+            lead = "Échanges vocaux récents" if sl.lang() == "fr" else "Recent voice exchanges"
             self.assertTrue(text.startswith(lead))
             self.assertIn(p["question"], text)
             self.assertTrue(text.endswith(p["fix"]))
             self.assertIs(owner, job)
             self.assertEqual(list(job.corrections), [p["fix"]])
             self.assertEqual(room.recent_side, [])
-            self.assertEqual(receipts(room, 3)[-1], "OpenCode · reçu")
+            self.assertEqual(receipts(room, 3)[-1], "Pris en charge")
             self.assertTrue(room.pending.empty())
             await room.submit(p["status"], {})
             await settle()  # next route sees the newest instruction
@@ -362,7 +362,7 @@ class ConductRoutingTest(unittest.TestCase):
             ):
                 await room.submit(p["question"], {})
                 await settle()
-            self.assertEqual(receipts(room, 2)[-1], "Voix · sans envoi")
+            self.assertEqual(receipts(room, 2)[-1], "Rien lancé")
             self.assertEqual(spoken(room), [response])
             self.assertEqual(room.ag.steered, [])
             self.assertFalse(room.recent_side)
@@ -381,7 +381,7 @@ class ConductRoutingTest(unittest.TestCase):
             await settle()
             self.assertFalse(room.want)
             self.assertIn(("mode", {"voice": False}), room.events)
-            self.assertEqual(receipts(room, 2)[-1], "Voix · silence")
+            self.assertEqual(receipts(room, 2)[-1], "Silence")
             self.assertEqual(room.ag.steered, [])
             self.assertTrue(room.job.running)
             await room.submit(p["mute_fix"], {})
@@ -404,7 +404,7 @@ class ConductRoutingTest(unittest.TestCase):
             self.assertEqual(room.ag.steered, [])
             await finish(room)
             self.assertEqual(spoken(room), [running, DONE])
-            self.assertEqual(room.job.state(), "Le tour OpenCode est terminé.")
+            self.assertEqual(room.job.state(), "J’ai terminé.")
             self.assertFalse(room.busy)
             self.assertTrue(
                 any(k == "done" and d["id"] == 1 and "agent" in d for k, d in room.events)
@@ -432,7 +432,7 @@ class ConductRoutingTest(unittest.TestCase):
             self.assertEqual(len(ROUTED), routed)
             self.assertEqual(room.ag.steered, [])
             self.assertEqual(room.ag.asked[-1], p["fix"])
-            self.assertIn("Envoi à OpenCode…", receipts(room, 3))
+            self.assertIn("Prise en charge…", receipts(room, 3))
 
         self.both(scenario)
 
@@ -901,7 +901,7 @@ class ConductInterruptionTest(unittest.TestCase):
                 await settle()
             self.assertFalse(room.busy)
             self.assertEqual(room.ag.asked, [p["task"]])
-            self.assertEqual(receipts(room, room.seq)[-1], "Voix · sans nouvel ordre")
+            self.assertEqual(receipts(room, room.seq)[-1], "Répondu, rien lancé")
 
         self.both(scenario)
 
@@ -919,7 +919,7 @@ class ConductInterruptionTest(unittest.TestCase):
             self.assertFalse(room.busy)
             self.assertEqual(room.job.visible, ANSWER)
             heard = [str(x) for sid, x in drain(room) if sid == room.seq]
-            self.assertEqual("".join(heard), "OpenCode rédige sa réponse." + ANSWER)
+            self.assertEqual("".join(heard), "Je rédige ma réponse." + ANSWER)
 
         self.both(scenario)
 
@@ -1079,7 +1079,7 @@ class ConductInterruptionTest(unittest.TestCase):
                 sid = room.seq + 1
                 await room.submit(word, {})
                 await settle()
-                self.assertEqual(receipts(room, sid)[-1], "Voix · sans envoi")
+                self.assertEqual(receipts(room, sid)[-1], "Rien lancé")
             self.assertFalse(choice.done())
             # « ... must not reach the model as consent for this or any other action »
             self.assertEqual(room.ag.stopped, 0)
@@ -1345,7 +1345,7 @@ class ConductInterruptionTest(unittest.TestCase):
             self.assertFalse(room.busy)
             await room.submit(p["vague"], {})
             await settle()
-            self.assertEqual(receipts(room, room.seq)[-1], "Voix · sans envoi")
+            self.assertEqual(receipts(room, room.seq)[-1], "Rien lancé")
             self.assertEqual(room.ag.asked, [p["task"]])
             self.assertTrue(room.pending.empty())
 
@@ -1356,7 +1356,7 @@ class ConductInterruptionTest(unittest.TestCase):
             calls, choice = record_rpc(room), open_permission(room)
             await room.submit(p["vague"], {})
             await settle()
-            self.assertEqual(receipts(room, room.seq)[-1], "Voix · sans envoi")
+            self.assertEqual(receipts(room, room.seq)[-1], "Rien lancé")
             self.assertFalse(choice.done())
             self.assertTrue(room.job.running)
             self.assert_nothing_forwarded(room, p, calls)

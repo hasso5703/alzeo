@@ -128,10 +128,10 @@ class SilenceContractTest(ContractCase):
     def expect_silence(self, room, key, sid):
         if FRONT[key] == "PAUSE":
             self.assertTrue(room.want)
-            self.assertEqual(receipts(room, sid)[-1], "Voix · sans nouvel ordre")
+            self.assertEqual(receipts(room, sid)[-1], "Répondu, rien lancé")
         else:
             self.assertFalse(room.want)
-            self.assertEqual(receipts(room, sid)[-1], "Voix · silence")
+            self.assertEqual(receipts(room, sid)[-1], "Silence")
 
     def test_silence_during_open_form_is_not_an_answer(self):
         def scenario_for(key):
@@ -167,7 +167,7 @@ class SilenceContractTest(ContractCase):
             await settle()
             self.assertEqual(room.ag.answers, [("form_1", {"choice": "alpha"})])
             self.assertIsNone(room.form)
-            self.assertEqual(receipts(room, sid)[-1], "OpenCode · réponse reçue")
+            self.assertEqual(receipts(room, sid)[-1], "Réponse prise en compte")
             self.assertTrue(room.want)
             self.assert_nothing_forwarded(room, p, [])
 
@@ -184,7 +184,7 @@ class SilenceContractTest(ContractCase):
             await room.submit(p["hush"], {})  # court, sans « ? » : ressemble à une réponse tardive
             await settle()
             self.assertFalse(room.want, "silence pris pour une réponse à la question close")
-            self.assertEqual(receipts(room, sid)[-1], "Voix · silence")
+            self.assertEqual(receipts(room, sid)[-1], "Silence")
             self.assertEqual(room.ag.answers, [])
             self.assert_nothing_forwarded(room, p, [])
 
@@ -238,7 +238,7 @@ class SilenceContractTest(ContractCase):
                     await room.submit(p["mute"], {})
                     await settle()
                     self.assertFalse(room.want)
-                    self.assertEqual(receipts(room, sid)[-1], "Voix · silence")
+                    self.assertEqual(receipts(room, sid)[-1], "Silence")
                     self.assertTrue(job.running)
                     self.assertTrue(room.pending.empty())
                     self.assert_nothing_forwarded(room, p, [])
@@ -350,7 +350,7 @@ class ConfirmationContractTest(ContractCase):
                 sid = room.seq + 1
                 await room.submit(word, {})
                 await settle()
-                self.assertEqual(receipts(room, sid)[-1], "Voix · sans envoi")
+                self.assertEqual(receipts(room, sid)[-1], "Rien lancé")
             self.assertFalse(choice.done())
             self.assertEqual(room.ag.stopped, 0)
             self.assertTrue(job.running and not job.aborted)
@@ -385,7 +385,7 @@ class ConfirmationContractTest(ContractCase):
             self.assertEqual(room.ag.stopped, 0)
             self.assertTrue(job.running)
             self.assertIsNone(room.confirm)
-            self.assertEqual(receipts(room, sid)[-1], "Voix · sans envoi")
+            self.assertEqual(receipts(room, sid)[-1], "Rien lancé")
             self.assert_nothing_forwarded(room, p, [])
 
         self.both(scenario)
@@ -418,7 +418,7 @@ class ConfirmationContractTest(ContractCase):
                     await settle()
             self.assertEqual(room.ag.steered, [], "oui transmis au modèle pendant l’autorisation")
             self.assertFalse(choice.done())
-            self.assertEqual(receipts(room, sid)[-1], "Voix · sans envoi")
+            self.assertEqual(receipts(room, sid)[-1], "Rien lancé")
             self.assertTrue(job.running)
             self.assert_nothing_forwarded(room, p, calls)
 

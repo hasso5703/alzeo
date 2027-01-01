@@ -72,14 +72,13 @@ class Route(unittest.IsolatedAsyncioTestCase):
             ):
                 kind, answer = await side.route(None, "En travaillant sur le...", {})
                 self.assertEqual(kind, "CLARIFY")
-                # it says how to name the voice the sentence is for
-                self.assertIn("Commence par « OpenCode »", answer)
-                self.assertIn("« Relais »", answer)
+                # one assistant: it asks whether to act or to answer
+                self.assertIn("Tu veux que je le fasse", answer)
                 fallback.assert_not_called()
 
     async def test_said_to_the_relay_it_answers_and_passes_nothing_on(self):
         # work said to the relay is told how to reach OpenCode; an unclear sentence is answered
-        not_sent = "Je ne transmets pas ce qu’on me dit à moi. Pour qu’OpenCode le fasse, commence ta phrase par « OpenCode »."
+        not_sent = "Avec « relais », je réponds sans rien lancer. Redis-le sans « relais » pour que je le fasse."
         for first, second, want in [
             (("STEER", 0.9), ("STEER", 0.9), not_sent),
             (("QUEUE", 0.9), ("QUEUE", 0.9), not_sent),
