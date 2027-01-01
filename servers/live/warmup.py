@@ -56,7 +56,7 @@ def worker_response(trace, since):
             for record in reversed(trace)
             if record["call"] > since
             and record.get("http") == 200
-            and record.get("input_low")
+            and record.get("input_effort") == "high"
             and "text_ms" in record
             and {"read", "parole_mode"}.issubset(record.get("tools", ()))
         ),

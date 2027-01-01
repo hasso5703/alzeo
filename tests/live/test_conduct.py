@@ -82,7 +82,7 @@ class Decider:
     async def infer(self, h, prefix, mapping, *, timeout=2.2):
         import json as _json
 
-        text = _json.loads(prefix.rsplit("Sentence: ", 1)[1].splitlines()[0])
+        text = _json.loads(prefix.rsplit("\nPerson: ", 1)[1].splitlines()[0])
         p = PHRASES[sl.lang()]
         key = next((k for k, v in p.items() if v == text), None)
         label = LABELS.get(key, "WORK")
@@ -108,7 +108,7 @@ async def no_hint(text):
     return "answer"
 
 
-async def no_reply(room, kind, text):
+async def no_reply(room, kind, text, said=None):
     return None
 
 
@@ -306,17 +306,22 @@ def phrases(**entries):
         yield
 
 
+def seen_state(log, card, notes=(), seen=None):
+    """What the relay is shown besides the sentence, as one text: the session log, the state card, the notes."""
+    return "\n".join([*log, card, *notes])
+
+
 def watch_router(seen=None, slow=(), gate=None):
     """router.route as the stubbed model reads it, noting (sentence, state line); it waits for the gate on the
     sentences in slow: the model is still reading them."""
     route = conduct.router.route
 
-    async def reading(h, text, state):
+    async def reading(h, text, *state):
         if seen is not None:
-            seen.append((text, state))
+            seen.append((text, seen_state(*state)))
         if text in slow:
             await gate.wait()
-        return await route(h, text, state)
+        return await route(h, text, *state)
 
     return mock.patch.object(conduct.router, "route", reading)
 
@@ -480,7 +485,7 @@ class ConductRoutingTest(unittest.TestCase):
     def test_a_sentence_left_unfinished_is_read_again_once_the_person_stops(self):
         # nothing follows: on the same turn, the model reads it again knowing the person stopped there; a request it
         # first took for a fragment is not lost, and a fragment again is nothing to act on
-        stopped = "; the person stopped speaking after this sentence"
+        stopped = "\nThe person stopped speaking after this sentence."
 
         cases = (
             ({"fr": "Alors euh, crée le fichier notes.txt", "en": "So um, make the file notes.txt"}, "WORK"),
@@ -492,8 +497,8 @@ class ConductRoutingTest(unittest.TestCase):
             for said, again in cases:
                 text, states = said[sl.lang()], []
 
-                async def route(h, sentence, state):
-                    states.append(state)
+                async def route(h, sentence, *state):
+                    states.append(seen_state(*state))
                     return ("UNFINISHED" if len(states) == 1 else again), 0.9
 
                 gate = asyncio.Event()
@@ -686,9 +691,11 @@ class ConductRoutingTest(unittest.TestCase):
             said = [d["text"] for k, d in room.events if k == "part" and d["id"] == sid]
             self.assertEqual(said, ["D’accord, j’arrête."])  # no question
             self.assertEqual(room.ag.asked, [p["task"]])
-            # the router is told what was stopped: the queued request and the running task, both
-            self.assertEqual(room.state_line(), "idle; stopped before: " + json.dumps(p["later"], ensure_ascii=False)
-                             + ", " + json.dumps(p["task"], ensure_ascii=False))
+            # the relay is told what was stopped: the queued request and the running task, both
+            card = room.state_card()
+            self.assertIn("Working: no, nothing is running now.", card)
+            for stopped in (p["later"], p["task"]):
+                self.assertIn("Stopped at the person's request: " + json.dumps(stopped, ensure_ascii=False) + ".", card)
 
         self.both(scenario)
 
@@ -1458,7 +1465,7 @@ class ConductInterruptionTest(unittest.TestCase):
             writing, release = hold(room, "part", role="work", text=SECOND)
             choosing = asyncio.Event()
 
-            async def failing(h, text, state):  # the model answers late, and without a label
+            async def failing(h, text, *state):  # the model answers late, and without a label
                 if text == p["later"]:
                     await choosing.wait()
                 return None, 0.0

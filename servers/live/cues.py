@@ -388,9 +388,11 @@ class Cues:
                     return
                 if name in ("lookup", "aside") and sid not in room.searching:
                     return
-                if name == "steer" and job.ack_allowed is False:
-                    return  # the task was asked to work without sound
-                if name != "steer" and not await may_announce(room, job, question):
+                if name == "steer":
+                    # the task, or this addition's own words ("ajoute la date, mais sans le son"), may ask for no sound
+                    if job.ack_allowed is False or (room.h is not None and question and not await allow_audio(room.h, question)):
+                        return
+                elif not await may_announce(room, job, question):
                     return
             elif room.h is not None and not job.announced:
                 if not await may_announce(room, job):

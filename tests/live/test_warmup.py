@@ -13,11 +13,11 @@ with mock.patch.object(sys, "path", [str(ROOT), *sys.path]), mock.patch.dict(sys
 
 class Preheat(unittest.IsolatedAsyncioTestCase):
     def test_auxiliary_calls_do_not_mask_or_impersonate_worker(self):
-        full = dict(call=3, http=200, input_low=True, text_ms=50, tools=["parole_mode", "read"])
+        full = dict(call=3, http=200, input_effort="high", text_ms=50, tools=["parole_mode", "read"])
         title = dict(full, call=4, tools=[])
         self.assertIs(warmup.worker_response([full, title], 2), full)
         self.assertIsNone(warmup.worker_response([full, title], 3))
-        for bad in (dict(full, tools=["read"]), dict(full, http=503), dict(full, input_low=False)):
+        for bad in (dict(full, tools=["read"]), dict(full, http=503), dict(full, input_effort="low")):
             self.assertIsNone(warmup.worker_response([bad], 2))
 
     async def test_cancel_during_preparation_joins_outstanding_work(self):

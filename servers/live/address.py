@@ -74,9 +74,12 @@ STOP = {
 
 
 def stop_words(text, lang=None):
-    """A sentence that is only a stop ("Stop !", "Ok, arrête tout.", "Laisse tomber.")."""
-    words = [w for w in re.sub(r"[,?.!:\u0964]+", " ", flat(text)).split() if w not in ("ok", "okay", "non", "no", "bon", "alors")]
-    return unicodedata.normalize("NFC", " ".join(words)) in STOP.get(lang or sl.lang(), ())
+    """A sentence made only of stops ("Stop !", "Ok, arrête tout.", "Stop, laisse tomber.")."""
+    known = STOP.get(lang or sl.lang(), ())
+    chunks = [" ".join(w for w in part.split() if w not in ("ok", "okay", "non", "no", "bon", "alors"))
+              for part in re.split(r"[,?.!:;\u0964]+", flat(text))]
+    chunks = [unicodedata.normalize("NFC", c) for c in chunks if c]
+    return bool(chunks) and all(c in known for c in chunks)
 
 
 def backchannel(text, working, lang=None):

@@ -586,20 +586,32 @@ class AnnouncementTest(CueTest):
         self.assertIs(job.ack_allowed, False)
         self.assertEqual(self.decider.asked(), [job.text])
 
-    async def test_every_addition_gets_its_own_acknowledgement_without_a_vote(self):
-        # six additions a few seconds apart: six acknowledgements, none held back by the spacing of other cues, and no
-        # second vote on the words (the router already read each one as an addition)
+    async def test_every_addition_gets_its_own_acknowledgement(self):
+        # six additions a few seconds apart: six acknowledgements, none held back by the spacing of other cues; each
+        # addition's own words are asked whether they allow sound
         room, job = self.scene(ack_allowed=True, announced=True)
         cue = self.new_cue()
         said = []
-        for n, text in enumerate(["Ajoute un pied de page, tu vois ?", "Et le titre en vert.", "Une carte, d’accord ?",
-                                  "Mets la date en bas.", "Un lien vers Wikipédia, s’il te plaît.", "Non, le titre en bleu."]):
+        texts = ["Ajoute un pied de page, tu vois ?", "Et le titre en vert.", "Une carte, d’accord ?",
+                 "Mets la date en bas.", "Un lien vers Wikipédia, s’il te plaît.", "Non, le titre en bleu."]
+        for n, text in enumerate(texts):
             room.seq = job.voice = n + 1
             cue.schedule(room, job, "steer", 0.15, text)
             await self.clock.advance(1.5)
             said += self.heard(room)
         self.assertEqual([tag for _, _, tag in said], ["echo"] * 6, said)
-        self.assertEqual(self.decider.asked(), [])
+        self.assertEqual(self.decider.asked(), texts)
+
+    async def test_an_addition_that_asks_for_no_sound_is_not_acknowledged_aloud(self):
+        # "ajoute la date, mais sans le son": the task may speak, this addition's own words ask for silence
+        room, job = self.scene(ack_allowed=True, announced=True)
+        cue = self.new_cue()
+        self.decider.reply = (False, 0.99)  # « A » : pas de son
+        room.seq = job.voice = 1
+        cue.schedule(room, job, "steer", 0.15, "Ajoute la date, mais sans le son.")
+        await self.clock.advance(1.5)
+        self.assertEqual(self.heard(room), [])
+        self.assertEqual(self.decider.asked(), ["Ajoute la date, mais sans le son."])
 
     async def test_allowed_speech_acknowledges_then_reports_only_new_states(self):
         running = "La commande est toujours en cours. J’attends son résultat."

@@ -117,7 +117,7 @@ def router(*labels, seen=None):
     """router.route as the model reads the sentences: these labels in turn (one label: for every sentence)."""
     labels = list(labels)
 
-    async def route(h, text, state):
+    async def route(h, text, *state):
         if seen is not None:
             seen.append(text)
         return (labels.pop(0) if len(labels) > 1 else labels[0]), 0.99
@@ -270,7 +270,7 @@ class Routing(unittest.TestCase):
         async def scenario(room, p):
             gate = asyncio.Event()
 
-            async def reply(room_, kind, text):
+            async def reply(room_, kind, text, said=None):
                 await gate.wait()
                 return "Trois fichiers."
 
@@ -321,8 +321,8 @@ class Routing(unittest.TestCase):
         async def scenario(room, p):
             states = []
 
-            async def route(h, text, state):
-                states.append(state)
+            async def route(h, text, *state):
+                states.append(base.seen_state(*state))
                 return "ADD", 0.99
 
             with mock.patch.object(conduct.router, "route", route):
@@ -330,8 +330,7 @@ class Routing(unittest.TestCase):
                 await room.submit(ACK[sl.lang()], {})
                 await settle()
             self.assertEqual(len(states), 1)
-            self.assertIn("; you just asked: ", states[0])
-            self.assertIn("Tu veux le détail ?", states[0])
+            self.assertIn("You just asked: «Tu veux le détail ?»", states[0])
 
         self.both(scenario)
 
@@ -498,7 +497,7 @@ class Memory(unittest.TestCase):
         async def scenario(room, p):
             gate = asyncio.Event()
 
-            async def reply(room_, kind, text):
+            async def reply(room_, kind, text, said=None):
                 if text == "Première question ?":
                     await gate.wait()
                 return "Réponse à " + text

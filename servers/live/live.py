@@ -9,7 +9,7 @@ from voiceaudio import Listener, norm, on_audio
 from recognition import decode_asr, is_echo, unconfirmed_noise
 from turnqueue import Turn, TurnQueue, settle
 from voiceagent import Agent, ms
-import asr, turn, cues, synth, quick, spoken, quickmic
+import asr, turn, cues, synth, quick, quickmic
 import speechlang as sl
 import segments
 import warmup
@@ -97,8 +97,9 @@ async def preheat(agent, h):
                 ("ff_siwis", "Qui te parle et quel est ton rôle ?"),
             ]:
                 with sl.use(who):
-                    await router.route(h, text, router.IDLE)
-                    await spoken.answer(h, "", text)
+                    label, _ = await router.route(h, text, [], router.IDLE)
+                    await router.answer(h, *router.prompt(sl.lang(), [], router.IDLE, text),
+                                        label if label in router.SAYS else "TALK")
         print("fast choice", ready, flush=True)
 
     await warmup.checks(

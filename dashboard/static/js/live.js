@@ -658,6 +658,34 @@
       const seconds = (s.out.outputLatency || 0) + (s.out.baseLatency || 0);
       tell(s, 'played:' + Math.round(Math.min(0.6, Math.max(0, seconds)) * 1000));
     }
+    // A soft tic-tac while the model thinks in silence: from the start of its reasoning to the first sign of the answer
+    // (a word, a tool, the end of the turn). Never over speech (the output is suspended or playing then), never with
+    // text replies only, and never longer than a minute.
+    function tick(s, on) {
+      clearInterval(s.ticker);
+      s.ticker = null;
+      if (!on || !s.voice || !s.out) return;
+      let beat = 0;
+      const until = Date.now() + 60000;
+      const knock = () => {
+        if (Date.now() > until) return tick(s, false);
+        if (s.playing || !s.voice || s.out.state !== 'running') return;
+        const t = s.out.currentTime + 0.01;
+        const o = s.out.createOscillator();
+        const g = s.out.createGain();
+        o.type = 'sine';
+        o.frequency.value = beat++ % 2 ? 1250 : 1750;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.045, t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+        o.connect(g).connect(s.out.destination);
+        o.start(t);
+        o.stop(t + 0.06);
+      };
+      knock();
+      s.ticker = setInterval(knock, 520);
+    }
+
     function cut(s) {
       s.generation++;
       s.next = 0;
@@ -963,6 +991,7 @@
           withdraw(s, m.piece);
           break;
         case 'user':
+          tick(s, false);
           s.waiting = true;
           if (!m.listening) {
             s.listen = false;
@@ -998,6 +1027,7 @@
           };
           break;
         case 'receipt': {
+          tick(s, false);
           s.waiting = false;
           const turn = s.orders?.get(m.id);
           if (turn) {
@@ -1011,12 +1041,14 @@
         }
         case 'phase':
           s.phase = ui('Je réfléchis', 'Thinking');
+          tick(s, true);
           break;
         case 'busy':
           if (!s.busy) s.phase = '';
           s.busy = true;
           break;
         case 'boundary':
+          tick(s, false);
           closeReply(s, m);
           break;
         case 'note':
@@ -1029,6 +1061,7 @@
           }
           break;
         case 'tool':
+          tick(s, false);
           s.phase =
             {
               write: ui('Je prépare le fichier', 'Preparing the file'),
@@ -1063,6 +1096,7 @@
           }
           break;
         case 'file':
+          tick(s, false);
           s.phase = m.label;
           {
             const node = s.toolRefs?.get(m.ref) || row('tool', m.label);
@@ -1072,6 +1106,7 @@
           }
           break;
         case 'result': {
+          tick(s, false);
           s.phase = ui('Je vérifie la suite', 'Checking what’s next');
           const t = s.toolRefs?.get(m.ref);
           if (t)
@@ -1083,6 +1118,7 @@
           break;
         }
         case 'part': {
+          tick(s, false);
           s.replies ??= new Map();
           const key = replyKey(m);
           let el = s.replies.get(key);
@@ -1116,6 +1152,7 @@
           );
           break;
         case 'done':
+          tick(s, false);
           s.busy = m.busy;
           if (!m.busy) {
             s.phase = '';
@@ -1344,6 +1381,7 @@
       );
     function end(s, why = '') {
       if (active !== s) return;
+      tick(s, false);
       finish.close();
       active = null;
       showMic(null);

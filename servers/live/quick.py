@@ -86,10 +86,10 @@ class Decider:
         self.alpha = None
         try:
             self.alpha = await ids(h)
-            for state, s, k in [(router.IDLE, "Salut, ça va ?", "TALK"),
-                                ("working on « Réalisation d’une page »", "Mets un fond jaune sur la page.", "ADD")]:
+            for card, s, k in [(router.IDLE, "Salut, ça va ?", "TALK"),
+                               (router.working("Réalisation d’une page", "J’écris la page."), "Mets un fond jaune sur la page.", "ADD")]:
                 # This runs beside the first agent prefill: the interactive deadline could expire before Nano answers.
-                label, _ = await self.infer(h, router.prompt("fr", state, s), router.LETTERS, timeout=12)
+                label, _ = await self.infer(h, router.prompt("fr", [], card, s)[0], router.LETTERS, timeout=12)
                 if label != k:
                     raise ValueError("warm check")
         except Exception:

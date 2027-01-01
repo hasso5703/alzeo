@@ -47,7 +47,7 @@ STOPPED = "D’accord, j’arrête."
 def held_reply(release, p):
     """Réponse directe (front.reply) qui reste en cours jusqu’à libération."""
 
-    async def reply(room, kind, text):
+    async def reply(room, kind, text, said=None):
         await release.wait()
         return p["answer"]
 

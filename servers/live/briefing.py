@@ -1,11 +1,8 @@
 """Static instructions. The user utterance is kept separate and verbatim."""
 
-import json
 import re
-from pathlib import Path
 import speechlang as sl
 
-EXAMPLES = json.loads(Path(__file__).with_name("speaker-samples.json").read_text(encoding="utf-8"))
 
 
 def speak_in(lang):

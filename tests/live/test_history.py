@@ -102,6 +102,16 @@ class HistoryTests(unittest.TestCase):
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_a_sentence_that_completes_an_unfinished_one_takes_its_bubble(self):
+        # the live page completes the first bubble; a restored page shows the same: one bubble, the whole sentence
+        rows = []
+        for event in ({"k": "user", "id": 3, "text": "Crée un fichier qui s’appelle"},
+                      {"k": "receipt", "id": 3, "text": "J’écoute la suite…"},
+                      {"k": "user", "id": 4, "text": "Crée un fichier qui s’appelle notes.txt.", "replaces": 3}):
+            lh.append(rows, lh.visible(event))
+        self.assertEqual([r["text"] for r in rows if r["k"] == "user"], ["Crée un fichier qui s’appelle notes.txt."])
+        self.assertEqual(rows[-1]["replaces"], 3)
+
     def test_visible_filters(self):
         self.assertIsNone(lh.visible({"k": "audio"}))
         out = lh.visible(

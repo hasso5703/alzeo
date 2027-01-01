@@ -1,30 +1,4 @@
-"""Answers the voice gives itself, idle, on the same local Nano: effects remain owned by the agent."""
-
-import json
-from literal import clip
-import speechlang as sl
-
-
-def facts(room):
-    job = room.job
-    running = bool(job and job.running)
-    answer = {
-        "work": job.state()
-        if job and running
-        else sl.tr("Je suis disponible, rien en cours."),
-        "audio": sl.tr("Je peux te répondre à voix haute. Le micro est ouvert.")
-        if room.want
-        else sl.tr("Je suis en mode silencieux. Le micro reste ouvert."),
-        "queued": room.pending.qsize(),
-    }
-    if job:
-        answer["latest"] = job.record()
-    last = getattr(room, "last_audio", None)
-    if last:
-        answer["last playback signal"] = last
-    if room.recent_side:
-        answer["recent voice exchanges"] = room.recent_side[-2:]
-    return answer
+"""What the assistant is and can do on this installation, for the relay's state card."""
 
 
 def device():
@@ -39,30 +13,7 @@ def device():
             "or buy anything without their approval on screen.")
 
 
-async def reply(room, kind, txt):
-    import spoken
-
-    # the voice answers from the whole session as it went (the log, always the same beginning for the engine's cache),
-    # then what is true now (the state card), then the current facts: no search, no excerpts picked for it
-    context = {"current": facts(room)}
-    if kind == "REMEMBER":
-        import side
-
-        data = room.log_block() + room.state_card() + "\n" + side.context_for(
-            {
-                "travail": room.job.record() if room.job else sl.tr("Je suis disponible, rien en cours."),
-                "last_completed": getattr(room, "recent_work", None),
-                "extraits": [],
-                "signal": room.last_audio,
-                "conversation": list(room.mem.oral),
-                "mode": "oral" if room.want else "écrit",
-            },
-            True,
-        )
-        answer = await spoken.answer(room.h, data, txt)
-        return None if side.unknown(answer) else answer
-    data = room.log_block() + room.state_card() + "\n" + clip(json.dumps(context, ensure_ascii=False), 3700)
-    answer = await spoken.answer(room.h, data, txt)
-    if not answer or answer.strip().upper().startswith(("INCONNU", "UNKNOWN")):
-        return None
-    return answer
+async def reply(room, kind, txt, said=("TALK", ())):
+    """The relay's answer when nothing runs, on the prompt it decided on (kind is the code's path, not the model's);
+    None when it has none for sure."""
+    return await room.relay_says(txt, *said)
