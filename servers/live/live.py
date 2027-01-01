@@ -500,6 +500,8 @@ class Room(Conduct):
                         message = await self.cancel_job(self.seq, time.monotonic())
                         await self.say("ended", text=message)
                         break
+                    elif re.fullmatch(r"timing:[0-9]{1,10}:[0-9]{1,6}:[0-9]{1,6}", m.data):
+                        self.note_timing(*map(int, m.data.split(":")[1:]))
                     elif m.data in ("mic:off", "mic:on"):
                         self.mic_off = m.data == "mic:off"
                         if self.mic_off and self.listener.active:

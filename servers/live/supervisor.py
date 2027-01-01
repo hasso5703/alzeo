@@ -222,6 +222,7 @@ class Session:
             ALZEO_LIVE_RUN=str(self.run),
             ALZEO_LIVE_RELEASE=str(self.release),
             ALZEO_LIVE_ASSETS=str(self.home / PACK),
+            ALZEO_LIVE_HOME=str(self.home),  # the per-turn timing log lives there (no words in it)
         )
         self.env["PATH"] = os.environ.get("PATH", self.env["PATH"])
         if "XDG_RUNTIME_DIR" in os.environ:

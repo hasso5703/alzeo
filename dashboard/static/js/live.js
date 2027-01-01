@@ -739,6 +739,8 @@
                   ui(' s · synthèse ', ' s · synthesis ') +
                   meta.tts +
                   ' ms';
+                // kept on the Spark with the turn's own measures, for the latency study (no words)
+                tell(s, `timing:${meta.id}:${Math.min(999999, Math.round(delay))}:${Math.min(999999, Math.round(meta.tts || 0))}`);
               }
               if (meta?.serial && meta.tag === 'answer') tell(s, 'began:' + meta.serial);
             } else n.startTimer = setTimeout(began, Math.max(14, (start - s.out.currentTime) * 1000));

@@ -4,7 +4,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from ledger import Ledger
 from playback import Playback, Segment
-import asyncio as a, time, contextlib, re, json
+import asyncio as a, time, contextlib, re, json, os
+from pathlib import Path
 from memory import Memory, TOOLS, clip, safe, brief_content, tool_label, norm
 from voiceaudio import action
 from literal import literal
@@ -438,6 +439,23 @@ class Conduct:
         self.reference_questions = (self.reference_questions + [clip(safe(txt), 380)])[-3:]
         self.recent_side = (self.recent_side + [pair])[-3:]
 
+    def note_timing(self, sid, delay_ms, tts_ms):
+        """One line per answered turn in the Live home's timing.jsonl: end of speech to first sound as the page heard
+        it, the synthesis, the turn's own measures, its last receipt, and whether OpenCode was working. No words."""
+        home = os.environ.get("ALZEO_LIVE_HOME")
+        if not home:
+            return
+        row = {"at": round(time.time(), 3), "id": sid, "delay_ms": delay_ms, "tts_ms": tts_ms,
+               "receipt": getattr(self, "labels", {}).get(sid), "busy": bool(self.busy), "lang": sl.lang(),
+               **getattr(self, "turn_stats", {}).get(sid, {})}
+        f = Path(home) / "timing.jsonl"
+        with contextlib.suppress(OSError):
+            if f.exists() and f.stat().st_size > 2_000_000:
+                f.replace(f.with_suffix(".jsonl.1"))
+            fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as out:
+                out.write(json.dumps(row, ensure_ascii=False) + "\n")
+
     def awaits_answer(self):
         """A question that a bare "oui" may answer: the relay's, in its answer to the turn before; or at the end of what
         OpenCode wrote, in this task, or in the one that ended with no turn since (its question still on screen). A
@@ -663,6 +681,11 @@ class Conduct:
         self.playback.new_turn(sid)
         await self.cut(preserve=True)
         self.endpoints[sid] = t
+        # what the turn measured, for the timing log the page completes once the answer sounds (no words kept)
+        self.turn_stats = getattr(self, "turn_stats", {})
+        self.turn_stats[sid] = {k: stats.get(k) for k in ("speech", "silence", "final", "extra", "segments", "retry_ms")
+                                if isinstance(stats, dict) and isinstance(stats.get(k), (int, float))}
+        self.turn_stats.pop(sid - 64, None)
         self.endpoints.pop(sid - 64, None)
         self.done_pending = None
         self.progress.clear()
