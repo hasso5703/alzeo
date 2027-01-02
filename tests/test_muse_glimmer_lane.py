@@ -54,6 +54,23 @@ class TheStagedUnit(unittest.TestCase):
         return subprocess.run(["bash", str(INSTALLER), *(("--profile", *profile) if profile else ()), "--stage", str(self.output)],
                               capture_output=True, text=True, env=env, timeout=120)
 
+    def test_explicit_weight_loading_follows_a_switch_without_moving_the_memory_limit(self):
+        result = self.stage(MUSE_GLIMMER_LOAD="eager")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shutil.copy(self.output, self.units / UNIT)
+        for profile, limit in ((("128k", "compact"), 28), (("1m", "shared"), 28), (("1m", "dedicated"), 21)):
+            previous = self.output.read_bytes()
+            result = self.stage(target="muse-glimmer-derisked", profile=profile)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("MUSE_GLIMMER_LOAD=default", result.stderr)
+            self.assertEqual(self.output.read_bytes(), previous)
+            result = self.stage(target="muse-glimmer-derisked", profile=profile, MUSE_GLIMMER_LOAD="eager")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            unit = self.output.read_text()
+            self.assertIn("--weight-loader-disable-mmap --model-loader-extra-config", unit)
+            self.assertIn(f"--memory {limit}g --memory-swap {limit}g ", unit)
+            self.assertIn(f"--model-path {PINS['MUSE_DERISKED_REPO']} ", unit)
+
     def test_selecting_the_base_target_explicitly_keeps_the_default_unit(self):
         result = self.stage()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -534,7 +551,7 @@ class TheSwitch(unittest.TestCase):
         self.script = repo / "switch-model.sh"
         self.script.write_text(text)
         self.script.chmod(0o755)
-        for f in ("install.sh", "lanes.sh", "boxmem.py", "ckpt-fetch.py", "install-muse-glimmer.sh", "sglang-lane.sh",
+        for f in ("install.sh", "lanes.sh", "conformity.py", "boxmem.py", "ckpt-fetch.py", "install-muse-glimmer.sh", "sglang-lane.sh",
                   "sglang-start.sh", "sglang-start-muse.py", "vllm-lane.sh", UNIT + ".template", "oc-limits.sh",
                   "oc-muse-glimmer.py", "oc-fit-limits.py", "oc-merge-limits.py", "oc-permissions.py", "oc-point-default.py", "pi-gen.py"):
             shutil.copy(REPO / where(f), mkfile(repo / where(f)))

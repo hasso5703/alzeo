@@ -118,6 +118,12 @@ class AWedgeSaysWhatHappensNext(unittest.TestCase):
         self.assertIn("autoheal belt restarts it", r["banner"])
         self.assertIn("2 min", r["banner"])
 
+    def test_autoheal_cannot_promise_a_retry_if_the_loader_needs_a_manual_check(self):
+        body = self.BODY.replace("eng('wedged')", "eng('wedged', {manual_retry:true})")
+        r = run(self, body % "{autoheal: true, autoheal_grace_s: 120}")
+        self.assertNotIn("belt restarts it", r["banner"])
+        self.assertIn("retry from Lanes", r["banner"])
+
 
 
 class TheKolibriLaneIsSaidAsItIs(unittest.TestCase):
@@ -2577,6 +2583,9 @@ class TheStartGuardAndALostSchedulerAreSaidAsTheyAre(unittest.TestCase):
         self.assertNotIn("not starting", r["banner"])
 
     def test_a_server_without_its_scheduler_says_who_restarts_it(self):
+        manual = self.page("eng('degraded', {zombie: true, manual_retry: true})", "{zombie_restart: true}")
+        self.assertIn("retry from Lanes", manual["banner"])
+        self.assertNotIn("The cockpit restarts", manual["banner"])
         r = self.page("eng('degraded', {zombie: true, zombie_in: 90})", "{zombie_restart: true}")
         self.assertIn("lost its scheduler.", r["banner"])
         self.assertIn("would never come back by itself", r["banner"])

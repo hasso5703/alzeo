@@ -157,6 +157,35 @@ the levels `none`, `low`, `medium` and `high` and a window of 990,000 tokens wit
 (compaction late, and still inside the 1,048,576 the engine takes); loading the lane makes it
 opencode's default. pi and omp send it their level, starting at `high`. System One needs a Qwen lane.
 
+## Testing slow weight loads
+
+If reading the checkpoint takes minutes on a local SSD, time that step separately from compilation and graph capture.
+To test buffered reads on an idle box with Super already installed, run
+`NEMOTRON_SUPER_LOAD=eager ./lanes/install-nemotron-super.sh --units-only`.
+To undo it, use `NEMOTRON_SUPER_LOAD=default ./lanes/install-nemotron-super.sh --units-only`.
+Set this variable on the installer. A switch on its own does not choose a different loader.
+Both commands refresh the whole service definition from this checkout and can replace a pending update.
+The loader changes at the next start with the new definition. The restart policy can change as soon as
+systemd reloads the unit, even while the old process is running. If the installer reports a waiting update,
+check it in the cockpit and use **Load** once its prerequisites are present.
+
+An update keeps the experiment when the engine image, model and drafter revisions, memory settings and
+remaining engine arguments are unchanged. If an upgrade changes them, select the default or explicitly
+request another monitored test with the installer before switching. A fresh install or
+`./install.sh --recommended` uses the engine default unless explicitly overridden.
+
+The experimental mode passes `--safetensors-load-strategy eager` to vLLM for this lane alone. Bolt keeps its own
+command. The container still has a 110 GiB limit and the GPU memory share stays at 0.75. The container limit
+does not measure the total memory used on a GB10.
+
+This can raise peak host memory during startup. The measurements above use the original loader. Watch available
+memory and the container’s memory events. In eager mode the generated unit sets
+`Restart=no`. This disables automatic restarts by systemd even after unrelated
+crashes. Check any local systemd overrides separately. Boot and manual starts
+remain available. If the engine stops, check the journal and memory events
+before another attempt. Restore the default to resume normal automatic restarts.
+Keep the memory limits in place.
+
 ## Switching to it, and back
 
 - The cockpit: **Nemotron 3.5 Super VL** in the Lanes view, then **Load**.

@@ -2614,9 +2614,12 @@ function applyBusy(){
 const CF_NAME = {'target.27b': '27B target', 'target.flash': 'flash target', DRAFT2: '27B drafter',
   KOLIBRI_VARIANT: 'Kolibri-1 checkpoint', IMAGE_MODEL: 'image model', VIDEO_VARIANT: 'video variant',
   FLASH_UNSLOTH_TARGET: 'Unsloth GGUF target', QWEN4_35B_TARGET: 'Qwen4 35B-A3B checkpoint',
-  MUSE_GLIMMER_TARGET: 'Muse Glimmer 1.5 30B checkpoint'};
+  MUSE_GLIMMER_TARGET: 'Muse Glimmer 1.5 30B checkpoint', MUSE_GLIMMER_LOAD: 'Muse Glimmer weight loading',
+  NEMOTRON_SUPER_LOAD: 'Nemotron Super VL weight loading'};
 const cfName = i => CF_NAME[i.knob] || i.knob;
-function wedgeNext(){
+const manualRetry = 'Automatic recovery withheld for this loader or an unverified configuration. Check Logs, then retry from Lanes';
+function wedgeNext(engine){
+  if (engine && engine.manual_retry) return manualRetry;
   const c = F.config || {};
   if (c.autoheal) return 'The autoheal belt restarts it' + (c.autoheal_grace_s ? ` after its ${fmtDur(c.autoheal_grace_s)} grace period` : '');
   return 'Nothing restarts it by itself (the autoheal belt is off; COCKPIT_AUTOHEAL=1 arms it): stop it and start it again from Lanes';
@@ -2642,7 +2645,7 @@ function renderBanners(state, errors){
       `${fmtMin(Math.floor(e.watch.still_s / 60) * 60)} of ${STATE_LABEL[e.state]} with no log line, next to no disk and memory, the GPU at rest. `
       + `${startPace(e.watch)} ${(e.watch.todo || []).join(' ')}`.trim(), null, e.watch.causes,
       [['Read its journal', () => { LOGS_WANT.src = n; showView('logs'); }], [`Stop ${name}`, () => askAction('unit', {verb: 'stop', unit: n}, [])]]);
-    if (e.state === 'wedged') add('err', `${name} is wedged.`, `It answers health checks but generates nothing. ${wedgeNext()}. The Logs view has the scheduler forensics.`);
+    if (e.state === 'wedged') add('err', `${name} is wedged.`, `It answers health checks but generates nothing. ${wedgeNext(e)}. The Logs view has the scheduler forensics.`);
     // the start guard holds a start while the last engine's GPU memory is not back, and refuses
     // it if it stays held: that is no crash, and saying "keeps crashing" sent people after one
     if (e.held && e.held_room) add('warn', `${name} waits for memory.`, `${sentence(e.held).replace(/\.$/, '')}. It starts by itself once there is enough, and is refused after 10 minutes: close what is not needed, or stop it and load a lane that needs less.`);
@@ -2673,7 +2676,7 @@ function renderBanners(state, errors){
     else if (e.state === 'failed') add('err', `${name} failed.`, 'systemd reports the unit failed. Read its journal in Logs, then start it again from Lanes.');
     // a server alive without its scheduler answers nothing, and systemd sees nothing wrong
     if (e.zombie) add('err', `${name} lost its scheduler.`, 'Its server process lives on and answers nothing, and systemd sees nothing wrong, so it would never come back by itself. '
-      + ((F.config || {}).zombie_restart ? (e.zombie_in > 0 ? `The cockpit restarts it in ${fmtDur(e.zombie_in)}.` : 'The cockpit restarts it now.') : 'Stop it and start it again from Lanes (COCKPIT_ZOMBIE_RESTART=0 keeps the cockpit from doing it).'));
+      + (e.manual_retry ? manualRetry + '.' : (F.config || {}).zombie_restart ? (e.zombie_in > 0 ? `The cockpit restarts it in ${fmtDur(e.zombie_in)}.` : 'The cockpit restarts it now.') : 'Stop it and start it again from Lanes (COCKPIT_ZOMBIE_RESTART=0 keeps the cockpit from doing it).'));
     else if (e.state === 'degraded') add('warn', `${name} stopped answering.`, 'It was serving; health probes retry every 2 s. If it stays here, Logs says why.');
   });
   // A switch that is not restarted yet: the unit loads one checkpoint at its next start while
@@ -2781,9 +2784,13 @@ function renderBanners(state, errors){
   // choices make none (2026-10-17: a choice is not a delay, and a box that keeps one wore
   // the banner for good); Settings lists each difference.
   const cf = (upd.conformity || {}).items || [];
-  const moves = cf.filter(i => i.group === 'moves');
+  const moves = cf.filter(i => i.group === 'moves' && i.why !== 'weight-mode');
+  if (!run) cf.filter(i => i.why === 'weight-mode' && i.group === 'moves').forEach(i => {
+    add('orange', `${cfName(i)} will change.`,
+      `The installed unit uses ${i.installed}. The next refresh selects ${i.selected}. See Settings for details.`);
+  });
   if (moves.length && !run){
-    const rel = upd.conformity.release || 'this release', kept = cf.length - moves.length;
+    const rel = upd.conformity.release || 'this release', kept = cf.filter(i => i.group !== 'moves' && i.why !== 'weight-mode').length;
     add('orange', `This box runs ${moves.length === 1 ? 'a default' : moves.length + ' defaults'} of an older release.`,
       `${moves.map(i => `${cfName(i)} ${i.value}`).join(', ')}: the next update moves ${moves.length === 1 ? 'it' : 'them'} to what ${rel} recommends`
       + (kept ? `, and keeps ${kept === 1 ? 'one setting' : kept + ' settings'} of yours` : '') + '. Settings lists each difference, and the variable that keeps it.');

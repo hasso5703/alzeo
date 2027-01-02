@@ -4,6 +4,8 @@
 # SGLang on the text lanes' port behind the proxy and its key. Contributed by @erikvullings (#107). Idempotent, and safe
 # to run alone.
 #
+#   MUSE_GLIMMER_LOAD=eager   experimental loading into host memory, with the same memory limits
+#   MUSE_GLIMMER_LOAD=default restore the engine default. An update keeps the choice unless --recommended.
 #   ./lanes/install-muse-glimmer.sh                 first install, or update in place
 #   ./lanes/install-muse-glimmer.sh --no-smoke      skip the proof at the end
 #   ./lanes/install-muse-glimmer.sh --uninstall     remove the unit (the checkpoints and the image kept, said)
@@ -74,6 +76,9 @@ CONFIG_DIR="$HOME/.config/qwen38"
 # A 64 GB DGX Spark cannot hold this lane as it is set (boxmem.py): its share of the memory is a 128 GB box's, and no
 # 64 GB run was made. Refused there before anything is fetched; --uninstall still takes away what was put.
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits muse-glimmer || die "The Muse Glimmer 1.5 30B lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
+if [ "$ACTION" != uninstall ]; then
+  WEIGHT_MODE="$(lane_weight_mode MUSE_GLIMMER_LOAD "${MUSE_GLIMMER_LOAD:-}" "$INSTALLED")"
+fi
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
 docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "${ARGS[@]}"
 . "$HERE/lanes/sglang-lane.sh"
@@ -127,6 +132,14 @@ if [ "$ACTION" != uninstall ]; then
   MEMORY_FLAGS="$(python3 -I "$HERE/clients/oc-muse-glimmer.py" --profile "${PROFILE[@]}")" \
     || die "--profile takes a window (128k, 256k, 512k or 1m) and a memory setting (compact, shared or dedicated; 1m takes shared or dedicated), got: ${PROFILE[*]}"
   HOST_GIB="$(python3 -I "$HERE/clients/oc-muse-glimmer.py" --host "${PROFILE[@]}")"
+  # An earlier experiment on a smaller checkpoint or a different cache
+  # does not qualify this combination. Do not silently lower the host limit.
+  if [[ $WEIGHT_MODE == eager && -z ${MUSE_GLIMMER_LOAD:-} ]]; then
+    _was="$(python3 -IB "$HERE/clients/oc-muse-glimmer.py" --installed "$INSTALLED")"
+    if [[ $TARGET != "$INSTALLED_TARGET" || ${PROFILE[*]} != "$_was" ]]; then
+      die "Changing the checkpoint or profile with experimental loading needs a new memory check. Use MUSE_GLIMMER_LOAD=default for the switch, or explicitly set MUSE_GLIMMER_LOAD=eager for a monitored test."
+    fi
+  fi
 fi
 # Its pull on the reference box (2026-12-24): 18.33 GB to download (the layers of its arm64 manifest, 18,326,484,404 bytes) and
 # 41.76 GB unpacked (docker's own size), the two together while it is pulled, in GiB as df -BG counts, with the other lanes'
@@ -145,22 +158,32 @@ if [ "$ACTION" = uninstall ]; then
 fi
 
 render_unit(){
-  sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
+  local weight_filter='/^__EAGER__/d' rendered
+  if [ "${WEIGHT_MODE:-default}" = eager ]; then
+    # Do not keep retrying an experimental load after a memory error or a crash.
+    weight_filter='s/^__EAGER__//;s/^Restart=always$/Restart=no/'
+    echo "Experimental eager weight loading for $UNIT uses extra host memory at startup. The generated unit sets Restart=no." >&2
+  fi
+  rendered="$(sed -e "$weight_filter" -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$MUSE_IMAGE|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__MODEL__|$MODEL|g" -e "s|__REV__|$MODEL_REV|g" \
       -e "s|__DRAFT_MODEL__|$DRAFT_PATH|g" -e "s|__MEMORY_FLAGS__|$MEMORY_FLAGS|g" -e "s|__PROFILE__|${PROFILE[*]}|g" \
       -e "s|__HOST_GIB__|$HOST_GIB|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
-      "$HERE/systemd/$UNIT.template" > "$1"
+      "$HERE/systemd/$UNIT.template")" || return 1
+  if [[ ${WEIGHT_MODE:-default} == eager && -z ${MUSE_GLIMMER_LOAD:-} ]]; then
+    lane_weight_reuse MUSE_GLIMMER_LOAD "$INSTALLED" <<<"$rendered" || return 1
+  fi
+  printf '%s\n' "$rendered" > "$1"
   if grep -q '__[A-Z][A-Z0-9_]*__' "$1"; then die "the unit template still has an unsubstituted placeholder."; fi
 }
 
 MUSE_CACHES=("$CONFIG_DIR/muse-glimmer-cache" "$CONFIG_DIR/muse-glimmer-cache/sglang")
 install_service(){
   step "4/5 Service"
-  slane_service_files "${MUSE_CACHES[@]}"
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
   render_unit "$RENDER"
+  slane_service_files "${MUSE_CACHES[@]}"
   # with the two start files it mounts: a lane that serves and started before either was written runs an older one,
   # which the installer says and vlane_prove restarts for
   vlane_put_unit "$RENDER" "$CONFIG_DIR/sglang-start.sh" "$CONFIG_DIR/$SLANE_START_PY"
@@ -173,8 +196,8 @@ fetch_files(){
 
 if [ "$MODE" = stage ]; then
   mkdir -p "${MUSE_CACHES[@]}"
-  slane_start_file
   render_unit "$STAGE_OUT"
+  slane_start_file
   exit 0
 fi
 

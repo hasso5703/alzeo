@@ -4,6 +4,8 @@
 # over a window of 1,048,576 tokens, served by vLLM on the text lanes' port behind the proxy and its
 # key. Idempotent, and safe to run alone.
 #
+#   NEMOTRON_SUPER_LOAD=eager   experimental loading into host memory, with the same memory limits
+#   NEMOTRON_SUPER_LOAD=default restore the engine default. An update keeps the choice unless --recommended.
 #   ./lanes/install-nemotron-super.sh                 first install, or update in place
 #   ./lanes/install-nemotron-super.sh --no-smoke      skip the proof at the end
 #   ./lanes/install-nemotron-super.sh --uninstall     remove the unit (weights kept, and the image while
@@ -76,6 +78,9 @@ CONFIG_DIR="$HOME/.config/qwen38"
 # A 64 GB DGX Spark cannot hold this lane (boxmem.py): refused there before anything is fetched,
 # and --uninstall still takes away what an older release put there (found in review, 2026-10-23).
 [ "$ACTION" = uninstall ] || [ "$(box_mem_class)" != 64 ] || lane_fits nemotron-super || die "The Nemotron 3.5 Super VL lane needs a 128 GB DGX Spark, and this box is a 64 GB one."
+if [ "$ACTION" != uninstall ]; then
+  WEIGHT_MODE="$(lane_weight_mode NEMOTRON_SUPER_LOAD "${NEMOTRON_SUPER_LOAD:-}" "$INSTALLED")"
+fi
 # A terminal opened before the account joined the docker group: the run goes on with it (lanes.sh).
 docker_session bash "$HERE/lanes/${BASH_SOURCE[0]##*/}" "$@"
 # what the three vLLM lanes' installers share: the engine's cache and port, the uninstall, the
@@ -138,15 +143,24 @@ fi
 # lane installed on demand (--units-only) takes it straight after the preflight.
 install_service(){
   step "4/5 Service"
-  # vLLM's compile cache and FlashInfer's kernels built at their first use
-  vlane_service_files "$CONFIG_DIR/nemotron-super-cache/vllm" "$CONFIG_DIR/nemotron-super-cache/flashinfer"
   RENDER="$(mktemp)"; trap 'rm -f "$RENDER"' EXIT
-  sed -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
+  local weight_filter='/^__EAGER__/d'
+  if [ "${WEIGHT_MODE:-default}" = eager ]; then
+    # Do not keep retrying an experimental load after a memory error or a crash.
+    weight_filter='s/^__EAGER__//;s/^Restart=always$/Restart=no/'
+    echo "Experimental eager weight loading for $UNIT uses extra host memory at startup. The generated unit sets Restart=no." >&2
+  fi
+  sed -e "$weight_filter" -e "s|__USER__|$(id -un)|g" -e "s|__GROUP__|$(id -gn "$(id -un)")|g" -e "s|__HOME__|$HOME|g" \
       -e "s|__IMAGE__|$LOCAL_IMAGE|g" -e "s|__MODEL__|$MODEL|g" \
       -e "s|__REV__|$MODEL_REV|g" -e "s|__DRAFT__|$DRAFT|g" -e "s|__DREV__|$DRAFT_REV|g" \
       -e "s|__GMU__|$GMU|g" -e "s|__SEQS__|$SEQS|g" -e "s|__HF_CACHE__|$HF_CACHE|g" \
       -e "s|__ENGINE_BIND__|$ENGINE_BIND|g" -e "s|__PORT__|$PORT|g" \
       "$HERE/systemd/$UNIT.template" > "$RENDER"
+  if [[ ${WEIGHT_MODE:-default} == eager && -z ${NEMOTRON_SUPER_LOAD:-} ]]; then
+    lane_weight_reuse NEMOTRON_SUPER_LOAD "$INSTALLED" < "$RENDER" || return 1
+  fi
+  # vLLM's compile cache and FlashInfer's kernels built at their first use
+  vlane_service_files "$CONFIG_DIR/nemotron-super-cache/vllm" "$CONFIG_DIR/nemotron-super-cache/flashinfer"
   vlane_put_unit "$RENDER"
   # Builds of the image from older pins, once the unit names this one, and none the Nemotron
   # lane's unit still names (lanes.sh): a box running Super VL alone kept every older build.

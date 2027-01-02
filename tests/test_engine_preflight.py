@@ -460,10 +460,19 @@ class WhereItRuns(unittest.TestCase):
             # in place before the unit naming it is rendered ("$HERE/systemd/$UNIT.template")
             self.assertLess(text.index("\n  lane_start_files_put\n"), text.index('"$HERE/systemd/$UNIT.template"'), inst)
         self.assertIn("\n  lane_start_files_put\n", (REPO / where("vllm-lane.sh")).read_text().split("vlane_service_files(){")[1])
-        # the vLLM lanes put it in place through vllm-lane.sh's service step, before their render
+        # The service step installs the preflight before publishing the unit. Nemotron Super
+        # renders a temporary file first to reject stale loader choices without changing files.
         for inst in ("install-kolibri.sh", "install-nemotron.sh", "install-nemotron-super.sh"):
             text = (REPO / where(inst)).read_text()
-            self.assertLess(text.index("  vlane_service_files "), text.index('"$HERE/systemd/$UNIT.template"'), inst)
+            put = text.index("  vlane_service_files ")
+            render = text.index('"$HERE/systemd/$UNIT.template"')
+            if inst == "install-nemotron-super.sh":
+                validate = text.index("  lane_weight_reuse ")
+                self.assertLess(render, validate, inst)
+                self.assertLess(validate, put, inst)
+                self.assertLess(put, text.index('  vlane_put_unit "$RENDER"'), inst)
+            else:
+                self.assertLess(put, render, inst)
         install = (REPO / "install.sh").read_text()
         self.assertLess(install.index('put_whole "$REPO_DIR/lanes/engine-preflight.sh"'),
                         install.index("qwen38-sglang.service.template"))

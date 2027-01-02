@@ -1208,7 +1208,8 @@ class AServerWithoutItsSchedulerIsRestartedOnce(Base):
         real_alive, real_start = self.cp.scheduler_alive, self.cp.start_action
         self.addCleanup(setattr, self.cp, "scheduler_alive", real_alive)
         self.addCleanup(setattr, self.cp, "start_action", real_start)
-        self.cp.start_action = lambda kind, args, origin="": (self.actions.append((kind, args, origin)), (0, "ok"))[1]
+        self.cp.start_action = lambda kind, args, origin="", recovery_run="": (
+            self.actions.append((kind, args, origin, recovery_run)), (0, "ok"))[1]
         self.alive = False
         self.cp.scheduler_alive = lambda container: self.alive
 
@@ -1219,13 +1220,25 @@ class AServerWithoutItsSchedulerIsRestartedOnce(Base):
             self.cp.LIFE["states"] = {self.U: "degraded"}
         self.cp.UNHEALTHY_TICKS[self.U] = 5
         self.cp.LAST_PROGRESS["ts"] = None
+        container = self.cp.UNIT2CONT[self.U]
         self.box({f"systemctl show {self.U}": "ActiveState=active\nSubState=running\n"
                                               "ActiveEnterTimestampMonotonic=1000\nInvocationID=abc\n",
-                  "docker ps -q -f name=^qwen38-sglang$": "c0ffee\n",
-                  "docker logs --tail 300 qwen38-sglang": self.FIRED,
+                  f"docker ps -q -f name=^{container}$": "c0ffee\n",
+                  f"docker logs --tail 300 {container}": self.FIRED,
                   "docker logs --since": self.FIRED})
         out = self.cp.collect_lifecycle()
         return out.get("data", out)["engines"][self.U]
+
+    def test_muse_never_restarts_when_the_loader_is_uncertain(self):
+        self.U = self.cp.MUSE_GLIMMER_UNIT
+        path = self.units / self.U
+        self.addCleanup(path.unlink, missing_ok=True)
+        path.write_text("[Service]\nRestart=no\nExecStart=/usr/bin/docker run --weight-loader-disable-mmap\n")
+        self.cp.ZOMBIE_SINCE[self.U] = time.time() - 150
+        e = self.tick()
+        self.assertTrue(e["zombie"] and e["manual_retry"])
+        self.assertIsNone(e["zombie_in"])
+        self.assertEqual(self.actions, [])
 
     def test_it_is_named_then_restarted_once_after_its_delay(self):
         e = self.tick()
@@ -1233,7 +1246,7 @@ class AServerWithoutItsSchedulerIsRestartedOnce(Base):
         self.assertEqual(self.actions, [])
         self.cp.ZOMBIE_SINCE[self.U] = __import__("time").time() - 121
         self.tick()
-        self.assertEqual(self.actions, [("unit", {"verb": "restart", "unit": self.U}, "zombie")])
+        self.assertEqual(self.actions, [("unit", {"verb": "restart", "unit": self.U}, "zombie", "abc")])
         self.tick()
         self.assertEqual(len(self.actions), 1, "one restart per half hour, not one per tick")
 
@@ -1267,12 +1280,13 @@ class AWedgedEngineTheAutohealRestartsIsARecovery(Base):
         self.addCleanup(lambda: (setattr(cp, "start_action", saved[0]), setattr(cp.lc, "decide_wedge", saved[1]),
                                  setattr(cp.lc, "wedge_plan", saved[2]), setattr(cp, "POOL_GUARD", saved[3])))
         self.actions = []
-        cp.start_action = lambda kind, args, origin="": (self.actions.append((kind, args, origin)), (202, {}))[1]
+        cp.start_action = lambda kind, args, origin="", recovery_run="": (
+            self.actions.append((kind, args, origin, recovery_run)), (202, {}))[1]
         cp.lc.decide_wedge = lambda **kw: True
         cp.lc.wedge_plan = lambda **kw: {"state": "wedged", "since": 0.0, "first": False, "restart": True}
         cp.POOL_GUARD = False
 
-    def test_the_autoheal_restarts_a_wedged_engine_as_a_recovery(self):
+    def tick(self):
         cp = self.cp
         with cp.STATE_LOCK:
             cp.STATE["engine_fast"] = {"data": {"healthy": True, "load": [{"num_reqs": 1}]}}
@@ -1280,14 +1294,31 @@ class AWedgedEngineTheAutohealRestartsIsARecovery(Base):
             cp.LIFE["states"] = {self.U: "ready"}
         cp.READY_SINCE[self.U] = __import__("time").time() - 3600
         self.addCleanup(cp.READY_SINCE.pop, self.U, None)
+        container = cp.UNIT2CONT[self.U]
         self.box({f"systemctl show {self.U}": "ActiveState=active\nSubState=running\n"
                                               "ActiveEnterTimestampMonotonic=1000\nInvocationID=run-7\n",
-                  "docker ps -q -f name=^qwen38-sglang$": "c0ffee\n",
-                  "docker logs --tail 300 qwen38-sglang": self.FIRED,
+                  f"docker ps -q -f name=^{container}$": "c0ffee\n",
+                  f"docker logs --tail 300 {container}": self.FIRED,
                   "docker logs --since": self.FIRED})
-        cp.collect_lifecycle()
+        out = cp.collect_lifecycle()
+        return out.get("data", out)["engines"][self.U]
+
+    def test_muse_autoheal_needs_a_verified_loader(self):
+        self.U = self.cp.MUSE_GLIMMER_UNIT
+        self.addCleanup(setattr, self.cp, "AUTOHEAL", self.cp.AUTOHEAL)
+        self.cp.AUTOHEAL = True
+        path = self.units / self.U
+        self.addCleanup(path.unlink, missing_ok=True)
+        path.write_text("[Service]\nRestart=no\nExecStart=/usr/bin/docker run --weight-loader-disable-mmap\n")
+        e = self.tick()
+        self.assertEqual(e["state"], "wedged")
+        self.assertTrue(e["manual_retry"])
+        self.assertEqual(self.actions, [])
+
+    def test_the_autoheal_restarts_a_wedged_engine_as_a_recovery(self):
+        self.tick()
         # its origin is what its job marks for the proxy (ARecoveryRestartIsMarkedByItsOwnJob)
-        self.assertEqual(self.actions, [("unit", {"verb": "restart", "unit": self.U}, "autoheal")])
+        self.assertEqual(self.actions, [("unit", {"verb": "restart", "unit": self.U}, "autoheal", "run-7")])
 
 
 class TheLifecycleTickKeepsTheRunItRead(Base):
@@ -1305,6 +1336,68 @@ class TheLifecycleTickKeepsTheRunItRead(Base):
         self.box({})
         cp.collect_lifecycle()
         self.assertEqual(cp.LAST_RUN.get(self.U), "run-7", "a read that failed erased the run read before")
+
+
+class LoadingModeAndRecovery(Base):
+    def setUp(self):
+        cp = self.cp
+        self.addCleanup(setattr, cp, "SYSTEMD_DIR", cp.SYSTEMD_DIR)
+        cp.SYSTEMD_DIR = self.units
+        self.service = cp.MUSE_GLIMMER_UNIT
+        self.invocation = "ae" * 16
+        self.file = self.units / self.service
+        self.addCleanup(self.file.unlink, missing_ok=True)
+        self.present = "[Service]\nRestart=always\nExecStart=/usr/bin/docker run --served-model-name muse\n"
+        self.file.write_text(self.present)
+        self.current = {
+            "FragmentPath": str(self.file), "LoadState": "loaded", "ActiveState": "active",
+            "InvocationID": self.invocation, "NeedDaemonReload": "no", "Restart": "always", "DropInPaths": "",
+            "ExecStart": "{ path=/usr/bin/docker ; argv[]=/usr/bin/docker run --served-model-name muse ; }",
+        }
+
+    def withheld(self, args='["--served-model-name","muse"]', **overrides):
+        shown = "".join(f"{k}={v}\n" for k, v in {**self.current, **overrides}.items())
+        self.box({f"systemctl show {self.service}": shown, "docker inspect": args})
+        return self.cp.manual_recovery(self.service, self.invocation)
+
+    def test_only_a_proven_ordinary_command_can_be_restarted_automatically(self):
+        self.assertFalse(self.withheld())
+        for key, value in (("LoadState", "error"), ("DropInPaths", "/etc/local.conf"), ("Restart", "no"),
+                           ("InvocationID", "11"*16), ("NeedDaemonReload", "yes"), ("ActiveState", "inactive"),
+                           ("ExecStart", self.current["ExecStart"] + " --weight-loader-disable-mmap")):
+            with self.subTest(key=key):
+                self.assertTrue(self.withheld(**{key: value}))
+        for args in ("", "[]", "false", '["--served-model-name",null]',
+                     '["--served-model-name","muse","--weight-loader-disable-mmap"]'):
+            self.assertTrue(self.withheld(args))
+        self.file.write_text(self.present.replace("always", "no"))
+        self.assertTrue(self.withheld())
+        self.file.write_text(self.present.replace("muse", "muse --model-loader-extra-config experiment"))
+        self.assertTrue(self.withheld())
+        self.file.unlink()
+        self.assertTrue(self.withheld())
+
+    def test_other_lanes_never_call_the_loader_checks(self):
+        fake = self.box()
+        self.assertFalse(self.cp.manual_recovery("qwen38-sglang.service", ""))
+        self.assertEqual(fake.calls, [])
+
+    def test_a_job_rechecks_its_run_before_marking_or_starting_and_ui_stays_available(self):
+        cp = self.cp
+        self.addCleanup(setattr, cp, "DRY_RUN", cp.DRY_RUN)
+        cp.DRY_RUN = False
+        marker, ran = cp.CONFIG_DIR / "recovery-restarts.json", self.tmp / "started"
+        for path in (marker, ran):
+            self.addCleanup(path.unlink, missing_ok=True)
+        self.box({f"systemctl show {self.service}": f"InvocationID={self.invocation}\n"})
+        for origin, expected in (("autoheal", self.invocation), ("zombie", "ab"*16), ("ui", "")):
+            job = cp.Job("unit", ["/usr/bin/touch", str(ran)], 10,
+                         params={"verb": "restart", "unit": self.service}, origin=origin)
+            job.recovery_run = expected
+            self.assertTrue(cp.JOB_LOCK.acquire(blocking=False))
+            cp.run_job(job)
+            self.assertEqual(ran.exists(), origin == "ui")
+            self.assertFalse(marker.exists())
 
 
 class ARecoveryRestartIsMarkedByItsOwnJob(Base):

@@ -1471,6 +1471,14 @@ function renderConformity(d){
   cap('cf-cap', items.length === 1 ? 'one differs' : `${items.length} differ`, items.some(i => i.group === 'moves') ? 'orange' : '');
   setText('cf-head', `What this box serves, the ${c.lane === 'flash' ? 'flash' : '27B'} lane's units read, against what ${rel} recommends:`);
   ['moves', 'yours', 'site'].forEach(g => items.filter(i => i.group === g).forEach(i => {
+    if (i.why === 'weight-mode'){
+      const li = el('li', 'cf ' + g);
+      const pending = i.pending ? ` A pending unit specifies ${i.pending}.` : '';
+      li.append(el('b', null, cfName(i)), el('span', null,
+        `. The installed unit uses ${i.installed}.${pending} The next refresh selects ${i.selected}. The recommended setting is ${i.recommended}.`));
+      list.append(li);
+      return;
+    }
     const why = g === 'moves' ? `the default until ${i.old}` : (CF_WHY[i.why] || (() => i.why))(i.old);
     const keep = g !== 'moves' ? '' : i.knob === 'DRAFT2' ? ' The update prints the variables that keep it.' : ` To keep it: ${i.knob}=${i.value} ./install.sh`;
     const li = el('li', 'cf ' + g);
